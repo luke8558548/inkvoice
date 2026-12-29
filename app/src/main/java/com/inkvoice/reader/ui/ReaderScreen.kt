@@ -37,6 +37,8 @@ import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -206,6 +208,15 @@ fun ReaderScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        // One-tap Day (Sun) / Night (Moon) toggle
+                        val isNight = state.settings.readerTheme == com.inkvoice.reader.model.ReaderTheme.DARK
+                        IconButton(onClick = { viewModel.toggleDayNightMode() }) {
+                            Icon(
+                                imageVector = if (isNight) Icons.Default.LightMode else Icons.Default.DarkMode,
+                                contentDescription = if (isNight) "Switch to Day Mode" else "Switch to Night Mode",
+                                tint = InkAmber
                             )
                         }
                         // Comic Theater / Book Mode toggle

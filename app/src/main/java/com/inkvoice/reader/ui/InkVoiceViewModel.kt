@@ -7,12 +7,15 @@ import androidx.lifecycle.viewModelScope
 import com.inkvoice.reader.ai.GeminiApiClient
 import com.inkvoice.reader.audio.NarrationController
 import com.inkvoice.reader.data.BookRepository
+import com.inkvoice.reader.data.CatalogBook
+import com.inkvoice.reader.data.FreeCatalogClient
 import com.inkvoice.reader.data.SettingsStore
 import com.inkvoice.reader.model.Book
 import com.inkvoice.reader.model.Chapter
 import com.inkvoice.reader.model.ChapterDirection
 import com.inkvoice.reader.model.ComicBeat
 import com.inkvoice.reader.model.ReaderSettings
+import com.inkvoice.reader.model.ReaderTheme
 import com.inkvoice.reader.model.ViewMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -40,7 +43,12 @@ data class InkVoiceUiState(
     val errorMessage: String? = null,
     val showSettings: Boolean = false,
     val showChaptersSheet: Boolean = false,
-    val showStoryBibleSheet: Boolean = false
+    val showStoryBibleSheet: Boolean = false,
+    val catalogBooks: List<CatalogBook> = emptyList(),
+    val catalogQuery: String = "",
+    val isLoadingCatalog: Boolean = false,
+    val downloadingCatalogId: String? = null,
+    val catalogError: String? = null
 ) {
     val activeChapter: Chapter?
         get() = activeBook?.chapters?.getOrNull(chapterIndex)
@@ -58,6 +66,7 @@ class InkVoiceViewModel(application: Application) : AndroidViewModel(application
     private val repo = BookRepository(application)
     private val settingsStore = SettingsStore(application)
     private val gemini = GeminiApiClient()
+    private val catalog = FreeCatalogClient()
 
     private val _uiState = MutableStateFlow(
         InkVoiceUiState(
@@ -442,6 +451,69 @@ class InkVoiceViewModel(application: Application) : AndroidViewModel(application
         settingsStore.save(newSettings)
         narrationController.setSpeed(newSettings.playbackSpeed)
         _uiState.update { it.copy(settings = newSettings) }
+    }
+
+    fun toggleDayNightMode() {
+        val current = _uiState.value.settings
+        val nextTheme = if (current.readerTheme == ReaderTheme.DARK) ReaderTheme.LIGHT else ReaderTheme.DARK
+        updateSettings(current.copy(readerTheme = nextTheme))
+    }
+
+    fun loadFreeCatalog(query: String = "") {
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    catalogQuery = query,
+                    isLoadingCatalog = true,
+                    catalogError = null
+                )
+            }
+            runCatching {
+                if (query.isBlank()) catalog.fetchPopular() else catalog.search(query)
+            }.onSuccess { list ->
+                _uiState.update {
+                    it.copy(
+                        catalogBooks = list,
+                        isLoadingCatalog = false
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isLoadingCatalog = false,
+                        catalogError = "Couldn't load free books: ${err.message}"
+                    )
+                }
+            }
+        }
+    }
+
+    fun downloadCatalogBook(book: CatalogBook) {
+        if (_uiState.value.downloadingCatalogId != null) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(downloadingCatalogId = book.gutenbergId, catalogError = null) }
+            runCatching {
+                val downloaded = catalog.downloadAndImport(book, repo.booksDir)
+                withContext(Dispatchers.IO) { repo.addBook(downloaded) }
+                downloaded
+            }.onSuccess { imported ->
+                _uiState.update {
+                    it.copy(
+                        library = repo.loadLibrary(),
+                        downloadingCatalogId = null,
+                        statusMessage = "Downloaded \"${imported.title}\""
+                    )
+                }
+                openBook(imported)
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        downloadingCatalogId = null,
+                        catalogError = "Download failed: ${err.message}"
+                    )
+                }
+            }
+        }
     }
 
     fun setShowSettings(show: Boolean) = _uiState.update { it.copy(showSettings = show) }

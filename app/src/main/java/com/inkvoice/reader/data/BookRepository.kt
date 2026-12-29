@@ -46,10 +46,14 @@ class BookRepository(private val context: Context) {
 
     fun importBook(uri: Uri): Book {
         val imported = EpubParser.importDocument(context, uri, booksDir)
-        val current = loadLibrary().toMutableList()
-        current.add(0, imported)
-        saveLibrary(current)
+        addBook(imported)
         return imported
+    }
+
+    fun addBook(book: Book) {
+        val current = loadLibrary().toMutableList()
+        current.add(0, book)
+        saveLibrary(current)
     }
 
     fun updateBook(updated: Book) {

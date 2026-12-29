@@ -74,7 +74,10 @@ class MainActivity : ComponentActivity() {
                             },
                             onOpenBook = { vm.openBook(it) },
                             onDeleteBook = { vm.deleteBook(it) },
-                            onOpenSettings = { vm.setShowSettings(true) }
+                            onOpenSettings = { vm.setShowSettings(true) },
+                            onToggleDayNight = { vm.toggleDayNightMode() },
+                            onLoadCatalog = { vm.loadFreeCatalog(it) },
+                            onDownloadCatalogBook = { vm.downloadCatalogBook(it) }
                         )
                     } else {
                         ReaderScreen(

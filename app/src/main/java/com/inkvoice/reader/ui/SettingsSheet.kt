@@ -17,10 +17,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.WbTwilight
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -34,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -64,7 +70,7 @@ fun SettingsSheet(
             contentPadding = PaddingValues(20.dp, 4.dp, 20.dp, 36.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            // Section 1: Kindle-style Page Theme & Font Size (live & tactile)
+            // Section 1: Kindle-style Page Theme (Sun / Sepia / Moon) & Font Size
             item {
                 Text(
                     text = "Page & Font",
@@ -77,20 +83,29 @@ fun SettingsSheet(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Theme circles (Light, Sepia, Dark)
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        ThemeDot(
-                            color = Color(0xFFFAFAFC),
+                    // Day (Sun), Sepia (Warm), Night (Moon) theme buttons
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ThemeIconButton(
+                            icon = Icons.Default.LightMode,
+                            label = "Day",
+                            bgColor = Color(0xFFFDFBF7),
+                            iconTint = Color(0xFFF97316),
                             selected = draft.readerTheme == ReaderTheme.LIGHT,
                             onClick = { draft = draft.copy(readerTheme = ReaderTheme.LIGHT) }
                         )
-                        ThemeDot(
-                            color = Color(0xFFF6EFE0),
+                        ThemeIconButton(
+                            icon = Icons.Default.WbTwilight,
+                            label = "Warm",
+                            bgColor = Color(0xFFFAF2E1),
+                            iconTint = Color(0xFFD97706),
                             selected = draft.readerTheme == ReaderTheme.SEPIA,
                             onClick = { draft = draft.copy(readerTheme = ReaderTheme.SEPIA) }
                         )
-                        ThemeDot(
-                            color = Color(0xFF14111D),
+                        ThemeIconButton(
+                            icon = Icons.Default.DarkMode,
+                            label = "Night",
+                            bgColor = Color(0xFF161929),
+                            iconTint = Color(0xFFFBBF24),
                             selected = draft.readerTheme == ReaderTheme.DARK,
                             onClick = { draft = draft.copy(readerTheme = ReaderTheme.DARK) }
                         )
@@ -224,31 +239,41 @@ fun SettingsSheet(
 }
 
 @Composable
-private fun ThemeDot(
-    color: Color,
+private fun ThemeIconButton(
+    icon: ImageVector,
+    label: String,
+    bgColor: Color,
+    iconTint: Color,
     selected: Boolean,
     onClick: () -> Unit
 ) {
-    Surface(
-        shape = CircleShape,
-        color = color,
-        border = BorderStroke(
-            width = if (selected) 3.dp else 1.dp,
-            color = if (selected) InkAmber else Color.Gray.copy(alpha = 0.5f)
-        ),
-        modifier = Modifier
-            .size(38.dp)
-            .clickable(onClick = onClick)
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            if (selected) {
-                Text(
-                    text = "✓",
-                    color = InkAmber,
-                    fontWeight = FontWeight.Black,
-                    fontSize = 16.sp
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Surface(
+            shape = CircleShape,
+            color = bgColor,
+            border = BorderStroke(
+                width = if (selected) 3.dp else 1.dp,
+                color = if (selected) InkAmber else Color.Gray.copy(alpha = 0.45f)
+            ),
+            modifier = Modifier
+                .size(44.dp)
+                .clickable(onClick = onClick)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = iconTint,
+                    modifier = Modifier.size(22.dp)
                 )
             }
         }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            color = if (selected) InkAmber else MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }

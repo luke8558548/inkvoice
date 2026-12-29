@@ -70,7 +70,7 @@ object EpubParser {
         )
     }
 
-    private fun parseEpubFile(bookId: String, fallbackTitle: String, epubFile: File, bookDir: File): Book {
+    internal fun parseEpubFile(bookId: String, fallbackTitle: String, epubFile: File, bookDir: File): Book {
         ZipFile(epubFile).use { zip ->
             val opfPath = findOpfPath(zip) ?: error("Invalid EPUB: missing container.xml / OPF")
             val opfDir = opfPath.substringBeforeLast('/', "")
@@ -265,6 +265,13 @@ object EpubParser {
         // Merge tiny fragments and split overly long paragraphs for smoother TTS chunking
         val finalParas = mutableListOf<String>()
         for (p in paragraphs) {
+            val lower = p.lowercase()
+            if (lower.contains("project gutenberg") ||
+                lower.startsWith("this ebook is for the use of anyone") ||
+                lower.startsWith("produced by ") ||
+                lower.startsWith("release date:") ||
+                lower.startsWith("character set encoding:")
+            ) continue
             if (p.length <= 520) {
                 finalParas.add(p)
             } else {
