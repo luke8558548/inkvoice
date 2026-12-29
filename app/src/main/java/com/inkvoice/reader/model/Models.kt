@@ -89,7 +89,7 @@ data class ReaderSettings(
     val artStyle: String = "Rich graphic novel illustration, bold ink linework, dramatic cinematic lighting, expressive faces, comic book color palette",
     val comicDensity: ComicDensity = ComicDensity.KEY_MOMENTS,
     val fontSizeSp: Float = 18f,
-    val readerTheme: ReaderTheme = ReaderTheme.DARK,
+    val readerTheme: ReaderTheme = ReaderTheme.LIGHT,
     val playbackSpeed: Float = 1.0f,
     val autoGenerateComics: Boolean = true
 ) {

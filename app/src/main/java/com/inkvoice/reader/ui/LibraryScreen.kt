@@ -110,51 +110,19 @@ fun LibraryScreen(
                 else -> 2
             }
 
-            Column(modifier = Modifier.fillMaxSize()) {
-                if (state.settings.geminiApiKey.isBlank()) {
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 6.dp)
-                            .clickable { onOpenSettings() },
-                        shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Add a Gemini API key in Settings for AI voices & comic scenes",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = "Set up",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = InkAmber
-                            )
-                        }
-                    }
-                }
-
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(columns),
-                    contentPadding = PaddingValues(18.dp, 12.dp, 18.dp, 96.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(22.dp),
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    items(state.library, key = { it.id }) { book ->
-                        KindleBookItem(
-                            book = book,
-                            onClick = { onOpenBook(book) },
-                            onDelete = { onDeleteBook(book.id) }
-                        )
-                    }
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(columns),
+                contentPadding = PaddingValues(18.dp, 12.dp, 18.dp, 96.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalArrangement = Arrangement.spacedBy(22.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                items(state.library, key = { it.id }) { book ->
+                    KindleBookItem(
+                        book = book,
+                        onClick = { onOpenBook(book) },
+                        onDelete = { onDeleteBook(book.id) }
+                    )
                 }
             }
         }
@@ -169,15 +137,22 @@ private fun KindleBookItem(
 ) {
     val totalChapters = book.chapters.size.coerceAtLeast(1)
     val progress = ((book.lastChapterIndex + 1).toFloat() / totalChapters.toFloat()).coerceIn(0f, 1f)
+    val coverGradients = listOf(
+        listOf(Color(0xFF0284C7), Color(0xFF1E3A8A)),
+        listOf(Color(0xFFF97316), Color(0xFFBE123C)),
+        listOf(Color(0xFF0D9488), Color(0xFF115E59)),
+        listOf(Color(0xFF7C3AED), Color(0xFF4338CA))
+    )
+    val palette = coverGradients[(book.id.hashCode() and 0x7FFFFFFF) % coverGradients.size]
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
     ) {
-        // Kindle-style tall book cover with subtle elevation
+        // Kindle-style tall book cover with warm joyful gradient
         Surface(
-            shape = RoundedCornerShape(10.dp),
+            shape = RoundedCornerShape(12.dp),
             shadowElevation = 6.dp,
             modifier = Modifier
                 .fillMaxWidth()
@@ -186,11 +161,7 @@ private fun KindleBookItem(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(Color(0xFF2B2244), Color(0xFF161224))
-                        )
-                    )
+                    .background(Brush.verticalGradient(colors = palette))
             ) {
                 val coverFile = book.coverPath?.let { File(it) }?.takeIf { it.exists() }
                 if (coverFile != null) {

@@ -183,10 +183,10 @@ fun SettingsSheet(
 
             item { HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)) }
 
-            // Section 4: Gemini API Key (clean & simple)
+            // Section 4: Optional Gemini API Key
             item {
                 Text(
-                    text = "AI Voices & Comics",
+                    text = "Optional: Expressive AI Voices",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
@@ -194,14 +194,14 @@ fun SettingsSheet(
                 OutlinedTextField(
                     value = draft.geminiApiKey,
                     onValueChange = { draft = draft.copy(geminiApiKey = it) },
-                    label = { Text("Gemini API Key") },
+                    label = { Text("Gemini API Key (Optional)") },
                     placeholder = { Text("AIza...") },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth()
                 )
                 Text(
-                    text = "Stored only on your device. Leave blank to read with your device's built-in voice.",
+                    text = "Comic illustrations work free for everyone! Add a Gemini key only if you want studio-grade AI narrator voices.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp)

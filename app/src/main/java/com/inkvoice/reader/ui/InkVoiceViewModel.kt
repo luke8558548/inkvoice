@@ -133,9 +133,7 @@ class InkVoiceViewModel(application: Application) : AndroidViewModel(application
             )
         }
 
-        if (cachedDirection == null && _uiState.value.settings.geminiApiKey.isNotBlank() &&
-            _uiState.value.settings.autoGenerateComics
-        ) {
+        if (cachedDirection == null && _uiState.value.settings.autoGenerateComics) {
             directCurrentChapter(autoIllustrate = true)
         }
     }
@@ -175,9 +173,7 @@ class InkVoiceViewModel(application: Application) : AndroidViewModel(application
         }
         persistProgress()
 
-        if (cachedDirection == null && _uiState.value.settings.geminiApiKey.isNotBlank() &&
-            _uiState.value.settings.autoGenerateComics
-        ) {
+        if (cachedDirection == null && _uiState.value.settings.autoGenerateComics) {
             directCurrentChapter(autoIllustrate = true)
         }
     }
@@ -344,33 +340,33 @@ class InkVoiceViewModel(application: Application) : AndroidViewModel(application
         val chapter = state.activeChapter ?: return
         val settings = state.settings
 
-        if (settings.geminiApiKey.isBlank()) {
-            _uiState.update {
-                it.copy(
-                    showSettings = true,
-                    errorMessage = "Add your Gemini API key in Settings to generate comic scenes and expressive AI narration."
-                )
-            }
-            return
-        }
-
         viewModelScope.launch {
             _uiState.update {
                 it.copy(
                     isDirectingChapter = true,
                     errorMessage = null,
-                    statusMessage = "Analyzing chapter & updating Story Bible…"
+                    statusMessage = "Finding key comic moments…"
                 )
             }
-            runCatching {
-                gemini.directChapter(
-                    apiKey = settings.geminiApiKey,
-                    bookTitle = book.title,
-                    chapter = chapter,
-                    existingBible = book.storyBible,
-                    density = settings.comicDensity
-                )
-            }.onSuccess { directed ->
+            val directedResult = if (settings.geminiApiKey.isNotBlank()) {
+                runCatching {
+                    gemini.directChapter(
+                        apiKey = settings.geminiApiKey,
+                        bookTitle = book.title,
+                        chapter = chapter,
+                        existingBible = book.storyBible,
+                        density = settings.comicDensity
+                    )
+                }.recoverCatching {
+                    gemini.directChapterOffline(book.title, chapter, book.storyBible, settings.comicDensity)
+                }
+            } else {
+                runCatching {
+                    gemini.directChapterOffline(book.title, chapter, book.storyBible, settings.comicDensity)
+                }
+            }
+
+            directedResult.onSuccess { directed ->
                 val updatedBook = book.copy(storyBible = directed.updatedBible)
                 repo.updateBook(updatedBook)
                 repo.saveChapterDirection(updatedBook.id, directed.direction)
@@ -381,7 +377,7 @@ class InkVoiceViewModel(application: Application) : AndroidViewModel(application
                         library = repo.loadLibrary(),
                         direction = directed.direction,
                         isDirectingChapter = false,
-                        statusMessage = "Found ${directed.direction.comicBeats.size} key comic moments!"
+                        statusMessage = "Found ${directed.direction.comicBeats.size} comic moments!"
                     )
                 }
 
@@ -394,7 +390,7 @@ class InkVoiceViewModel(application: Application) : AndroidViewModel(application
                 _uiState.update {
                     it.copy(
                         isDirectingChapter = false,
-                        errorMessage = "Chapter direction failed: ${err.message}"
+                        errorMessage = "Could not prepare scenes: ${err.message}"
                     )
                 }
             }
@@ -405,15 +401,6 @@ class InkVoiceViewModel(application: Application) : AndroidViewModel(application
         val state = _uiState.value
         val book = state.activeBook ?: return
         val settings = state.settings
-        if (settings.geminiApiKey.isBlank()) {
-            _uiState.update {
-                it.copy(
-                    showSettings = true,
-                    errorMessage = "Add your Gemini API key in Settings to illustrate comic panels."
-                )
-            }
-            return
-        }
         if (beat.id in state.generatingBeatIds) return
 
         viewModelScope.launch {
@@ -444,7 +431,7 @@ class InkVoiceViewModel(application: Application) : AndroidViewModel(application
                 _uiState.update {
                     it.copy(
                         generatingBeatIds = it.generatingBeatIds - beat.id,
-                        errorMessage = "Comic art failed: ${err.message}"
+                        errorMessage = "Illustration failed: ${err.message}"
                     )
                 }
             }

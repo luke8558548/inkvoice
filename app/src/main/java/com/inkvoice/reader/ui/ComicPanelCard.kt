@@ -64,8 +64,8 @@ fun ComicPanelCard(
             .fillMaxWidth()
             .border(if (isActive) 2.5.dp else 1.5.dp, borderColor, RoundedCornerShape(14.dp)),
         shape = RoundedCornerShape(14.dp),
-        color = Color(0xFF171321),
-        shadowElevation = if (isActive) 8.dp else 2.dp
+        color = Color(0xFF1E3A5F),
+        shadowElevation = if (isActive) 8.dp else 3.dp
     ) {
         Box(
             modifier = Modifier
@@ -73,7 +73,7 @@ fun ComicPanelCard(
                 .aspectRatio(4f / 3f)
                 .background(
                     Brush.linearGradient(
-                        colors = listOf(Color(0xFF1E1A30), Color(0xFF2B1D3B), Color(0xFF14111D))
+                        colors = listOf(Color(0xFF0F4C81), Color(0xFF2B6CB0), Color(0xFFD97706))
                     )
                 )
                 .clickable {

@@ -286,7 +286,10 @@ class GeminiApiClient {
     }
 
     /**
-     * Generates a comic panel illustration using gemini-nano-banana-2.1 and saves it to disk.
+     * Generates a comic panel illustration.
+     * Uses Gemini (gemini-nano-banana-2.1) when a paid API key is available, and automatically
+     * falls back to the free, no-membership Pollinations Flux engine when no key is set or
+     * when Gemini returns a Free Tier quota/429 error.
      */
     suspend fun generateComicPanel(
         apiKey: String,
@@ -295,6 +298,24 @@ class GeminiApiClient {
         visualTone: String,
         outputFile: File
     ): File = withContext(Dispatchers.IO) {
+        if (apiKey.isNotBlank()) {
+            val geminiResult = runCatching {
+                generateComicPanelWithGemini(apiKey, beat, artStyle, visualTone, outputFile)
+            }
+            if (geminiResult.isSuccess) {
+                return@withContext geminiResult.getOrThrow()
+            }
+        }
+        generateComicPanelFree(beat, artStyle, visualTone, outputFile)
+    }
+
+    private fun generateComicPanelWithGemini(
+        apiKey: String,
+        beat: ComicBeat,
+        artStyle: String,
+        visualTone: String,
+        outputFile: File
+    ): File {
         val fullPrompt = buildString {
             appendLine("Create a single cinematic graphic novel / comic book illustration panel.")
             appendLine("Art style: $artStyle.")
@@ -321,7 +342,117 @@ class GeminiApiClient {
         val bytes = Base64.decode(imageBase64, Base64.DEFAULT)
         outputFile.parentFile?.mkdirs()
         outputFile.writeBytes(bytes)
-        outputFile
+        return outputFile
+    }
+
+    /**
+     * Free, zero-API-key AI comic art via Pollinations Flux.
+     */
+    private fun generateComicPanelFree(
+        beat: ComicBeat,
+        artStyle: String,
+        visualTone: String,
+        outputFile: File
+    ): File {
+        val shortStyle = artStyle.substringBefore(',').trim().ifBlank { "vibrant graphic novel comic illustration" }
+        val rawPrompt = buildString {
+            append(shortStyle)
+            append(", ")
+            append(beat.visualPrompt.take(360))
+            if (visualTone.isNotBlank()) {
+                append(", ")
+                append(visualTone.take(80))
+            }
+            append(", cinematic lighting, no text, no speech bubbles")
+        }
+        val encoded = java.net.URLEncoder.encode(rawPrompt, "UTF-8").replace("+", "%20")
+        val seed = (beat.id.hashCode() and 0x7FFFFFFF) % 999_999
+        val url = "https://image.pollinations.ai/prompt/$encoded?width=768&height=576&nologo=true&model=flux&seed=$seed"
+
+        val request = Request.Builder()
+            .url(url)
+            .addHeader("User-Agent", "InkVoice-Android/1.2")
+            .get()
+            .build()
+
+        client.newCall(request).execute().use { response ->
+            val bytes = response.body?.bytes()
+            if (!response.isSuccessful || bytes == null || bytes.size < 1024) {
+                error("Free illustration service returned HTTP ${response.code}. Please try again in a moment.")
+            }
+            outputFile.parentFile?.mkdirs()
+            outputFile.writeBytes(bytes)
+            return outputFile
+        }
+    }
+
+    /**
+     * On-device heuristic key-scene director for users without any AI API key.
+     * Picks 3-4 vivid moments from any chapter and builds comic beats automatically.
+     */
+    fun directChapterOffline(
+        bookTitle: String,
+        chapter: Chapter,
+        existingBible: StoryBible,
+        density: ComicDensity
+    ): DirectedChapterResult {
+        val paras = chapter.paragraphs
+        if (paras.isEmpty()) {
+            return DirectedChapterResult(existingBible, ChapterDirection(chapter.index))
+        }
+        val targetCount = if (density == ComicDensity.FREQUENT) 5 else 3
+        val count = targetCount.coerceAtMost(paras.size)
+
+        // Score paragraphs for visual/dramatic richness (dialogue, action punctuation, length)
+        val scored = paras.mapIndexed { idx, p ->
+            var score = 0
+            if (p.contains('“') || p.contains('"')) score += 3
+            if (p.contains('!') || p.contains('—')) score += 2
+            if (p.length in 90..380) score += 2
+            if (idx == 0) score += 1
+            idx to score
+        }
+
+        // Spread beats across the chapter so illustrations are evenly paced
+        val bucketSize = (paras.size.toFloat() / count.toFloat()).coerceAtLeast(1f)
+        val chosenIndices = (0 until count).map { b ->
+            val start = (b * bucketSize).toInt().coerceIn(0, paras.lastIndex)
+            val end = (((b + 1) * bucketSize).toInt() - 1).coerceIn(start, paras.lastIndex)
+            scored.subList(start, end + 1).maxByOrNull { it.second }?.first ?: start
+        }.distinct().sorted()
+
+        val beats = chosenIndices.mapIndexed { idx, pIdx ->
+            val text = paras[pIdx]
+            val quoteMatch = Regex("[“\"]([^”\"]{8,95})[”\"]").find(text)?.groupValues?.get(1)?.trim().orEmpty()
+            val firstSentence = text.split(Regex("(?<=[.!?])\\s+")).firstOrNull().orEmpty().trim()
+            val caption = firstSentence.take(78).let { if (firstSentence.length > 78) "$it…" else it }
+            val title = "Scene ${idx + 1}"
+            val sfx = when {
+                text.contains("snap", ignoreCase = true) || text.contains("crack", ignoreCase = true) -> "KRA-KAAK!"
+                text.contains("thunder", ignoreCase = true) || text.contains("boom", ignoreCase = true) -> "BOOM!"
+                text.contains("shout", ignoreCase = true) || text.contains("scream", ignoreCase = true) -> "WHOA!"
+                else -> ""
+            }
+            ComicBeat(
+                id = "ch${chapter.index}_free_$idx",
+                chapterIndex = chapter.index,
+                anchorParagraphIndex = pIdx,
+                title = title,
+                caption = caption,
+                dialogue = quoteMatch,
+                soundEffect = sfx,
+                visualPrompt = "Dramatic scene from $bookTitle (${chapter.title}): ${text.take(260)}",
+                narrationMood = "expressive"
+            )
+        }
+
+        return DirectedChapterResult(
+            updatedBible = existingBible,
+            direction = ChapterDirection(
+                chapterIndex = chapter.index,
+                comicBeats = beats
+            )
+        )
     }
 
     private fun postInteraction(apiKey: String, body: JsonObject): JsonObject {
