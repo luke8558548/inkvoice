@@ -185,6 +185,7 @@ class NarrationController(
                     controller.playbackParameters = PlaybackParameters(speed.coerceIn(0.6f, 2.0f))
                     controller.prepare()
                     controller.play()
+                    onIsPlayingChanged(true)
                 }.onFailure {
                     playWithFallbackMediaPlayer(audioFile, speed)
                 }
@@ -250,7 +251,9 @@ class NarrationController(
                     null,
                     "para_${System.currentTimeMillis()}"
                 )
-                if (result != TextToSpeech.SUCCESS) {
+                if (result == TextToSpeech.SUCCESS) {
+                    onIsPlayingChanged(true)
+                } else {
                     onIsPlayingChanged(false)
                     onError("Device TTS engine is not ready. Check Android Text-to-Speech settings or add a Gemini API key.")
                 }

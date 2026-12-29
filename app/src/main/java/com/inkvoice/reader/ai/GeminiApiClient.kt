@@ -346,7 +346,9 @@ class GeminiApiClient {
     }
 
     /**
-     * Free, zero-API-key AI comic art via Pollinations Flux.
+     * Free, zero-API-key AI comic art:
+     * 1) Fast free Pollinations endpoint (no paid nologo/model flags)
+     * 2) Automatic fallback to AI Horde (open-source community GPU network, always free)
      */
     private fun generateComicPanelFree(
         beat: ComicBeat,
@@ -358,32 +360,115 @@ class GeminiApiClient {
         val rawPrompt = buildString {
             append(shortStyle)
             append(", ")
-            append(beat.visualPrompt.take(360))
+            append(beat.visualPrompt.take(320))
             if (visualTone.isNotBlank()) {
                 append(", ")
-                append(visualTone.take(80))
+                append(visualTone.take(70))
             }
-            append(", cinematic lighting, no text, no speech bubbles")
+            append(", cinematic lighting, no text")
         }
-        val encoded = java.net.URLEncoder.encode(rawPrompt, "UTF-8").replace("+", "%20")
-        val seed = (beat.id.hashCode() and 0x7FFFFFFF) % 999_999
-        val url = "https://image.pollinations.ai/prompt/$encoded?width=768&height=576&nologo=true&model=flux&seed=$seed"
 
-        val request = Request.Builder()
-            .url(url)
-            .addHeader("User-Agent", "InkVoice-Android/1.2")
-            .get()
+        val pollinationsAttempt = runCatching {
+            val encoded = java.net.URLEncoder.encode(rawPrompt, "UTF-8").replace("+", "%20")
+            val seed = (beat.id.hashCode() and 0x7FFFFFFF) % 999_999
+            val url = "https://image.pollinations.ai/prompt/$encoded?width=768&height=576&seed=$seed"
+
+            val request = Request.Builder()
+                .url(url)
+                .addHeader("Accept", "image/*")
+                .get()
+                .build()
+
+            client.newCall(request).execute().use { response ->
+                val contentType = response.header("Content-Type").orEmpty()
+                val bytes = response.body?.bytes()
+                if (!response.isSuccessful || !contentType.startsWith("image/") || bytes == null || bytes.size < 2048) {
+                    error("Pollinations HTTP ${response.code}")
+                }
+                outputFile.parentFile?.mkdirs()
+                outputFile.writeBytes(bytes)
+                outputFile
+            }
+        }
+        if (pollinationsAttempt.isSuccess) {
+            return pollinationsAttempt.getOrThrow()
+        }
+
+        // Fallback: AI Horde (100% free open-source community Stable Diffusion cluster)
+        return generateComicPanelAiHorde(rawPrompt, outputFile)
+    }
+
+    private fun generateComicPanelAiHorde(prompt: String, outputFile: File): File {
+        val submitBody = buildJsonObject {
+            put("prompt", prompt)
+            put("params", buildJsonObject {
+                put("width", 512)
+                put("height", 384)
+                put("steps", 16)
+                put("n", 1)
+            })
+            put("r2", true)
+            put("nsfw", false)
+            put("censor_nsfw", true)
+        }
+
+        val submitReq = Request.Builder()
+            .url("https://stablehorde.net/api/v2/generate/async")
+            .addHeader("Content-Type", "application/json")
+            .addHeader("apikey", "0000000000")
+            .addHeader("Client-Agent", "InkVoice:1.2.1:android")
+            .post(submitBody.toString().toRequestBody(jsonMediaType))
             .build()
 
-        client.newCall(request).execute().use { response ->
-            val bytes = response.body?.bytes()
-            if (!response.isSuccessful || bytes == null || bytes.size < 1024) {
-                error("Free illustration service returned HTTP ${response.code}. Please try again in a moment.")
-            }
-            outputFile.parentFile?.mkdirs()
-            outputFile.writeBytes(bytes)
-            return outputFile
+        val jobId = client.newCall(submitReq).execute().use { resp ->
+            val raw = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) error("Free illustration queue busy (HTTP ${resp.code}). Please try again.")
+            json.parseToJsonElement(raw).jsonObject["id"]?.jsonPrimitive?.content
+                ?: error("Missing illustration job id")
         }
+
+        // Poll up to ~75 seconds
+        repeat(25) {
+            Thread.sleep(3000)
+            val checkReq = Request.Builder()
+                .url("https://stablehorde.net/api/v2/generate/check/$jobId")
+                .addHeader("Client-Agent", "InkVoice:1.2.1:android")
+                .get()
+                .build()
+            val done = client.newCall(checkReq).execute().use { resp ->
+                if (!resp.isSuccessful) false
+                else {
+                    val obj = json.parseToJsonElement(resp.body?.string().orEmpty()).jsonObject
+                    if (obj["faulted"]?.jsonPrimitive?.content == "true") {
+                        error("Illustration worker faulted, please tap again.")
+                    }
+                    obj["done"]?.jsonPrimitive?.content == "true"
+                }
+            }
+            if (done) {
+                val statusReq = Request.Builder()
+                    .url("https://stablehorde.net/api/v2/generate/status/$jobId")
+                    .addHeader("Client-Agent", "InkVoice:1.2.1:android")
+                    .get()
+                    .build()
+                val imgUrlOrB64 = client.newCall(statusReq).execute().use { resp ->
+                    val obj = json.parseToJsonElement(resp.body?.string().orEmpty()).jsonObject
+                    obj["generations"]?.jsonArray?.firstOrNull()?.jsonObject?.get("img")?.jsonPrimitive?.content
+                } ?: error("No illustration returned")
+
+                val bytes = if (imgUrlOrB64.startsWith("http")) {
+                    client.newCall(Request.Builder().url(imgUrlOrB64).get().build()).execute().use { r ->
+                        r.body?.bytes() ?: error("Empty image download")
+                    }
+                } else {
+                    Base64.decode(imgUrlOrB64, Base64.DEFAULT)
+                }
+                outputFile.parentFile?.mkdirs()
+                outputFile.writeBytes(bytes)
+                return outputFile
+            }
+        }
+        error("Illustration queue is busy right now — tap again to retry.")
     }
 
     /**
