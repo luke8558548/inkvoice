@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Open comic book silhouette -->
+    <path
+        android:fillColor="#F59E0B"
+        android:pathData="M28,34 L52,38 L52,74 L28,70 Z" />
+    <path
+        android:fillColor="#FBBF24"
+        android:pathData="M80,34 L56,38 L56,74 L80,70 Z" />
+    <!-- Speech bubble spark -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,22 C63,22 70,27 70,33 C70,39 63,44 54,44 L48,44 L42,49 L44,43 C40,41 38,37 38,33 C38,27 45,22 54,22 Z" />
+</vector>
