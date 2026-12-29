@@ -371,7 +371,7 @@ class GeminiApiClient {
         val pollinationsAttempt = runCatching {
             val encoded = java.net.URLEncoder.encode(rawPrompt, "UTF-8").replace("+", "%20")
             val seed = (beat.id.hashCode() and 0x7FFFFFFF) % 999_999
-            val url = "https://image.pollinations.ai/prompt/$encoded?width=768&height=576&seed=$seed"
+            val url = "https://image.pollinations.ai/prompt/$encoded?width=512&height=384&seed=$seed"
 
             val request = Request.Builder()
                 .url(url)
@@ -383,6 +383,20 @@ class GeminiApiClient {
                 val contentType = response.header("Content-Type").orEmpty()
                 val bytes = response.body?.bytes()
                 if (!response.isSuccessful || !contentType.startsWith("image/") || bytes == null || bytes.size < 2048) {
+                    val bodyText = bytes?.toString(Charsets.UTF_8).orEmpty()
+                    val retrySec = Regex("Retry after (\\d+)s").find(bodyText)?.groupValues?.get(1)?.toIntOrNull()
+                    if (response.code == 402 && retrySec != null && retrySec in 1..50) {
+                        Thread.sleep((retrySec + 2) * 1000L)
+                        client.newCall(request).execute().use { retryResp ->
+                            val rType = retryResp.header("Content-Type").orEmpty()
+                            val rBytes = retryResp.body?.bytes()
+                            if (retryResp.isSuccessful && rType.startsWith("image/") && rBytes != null && rBytes.size >= 2048) {
+                                outputFile.parentFile?.mkdirs()
+                                outputFile.writeBytes(rBytes)
+                                return@use outputFile
+                            }
+                        }
+                    }
                     error("Pollinations HTTP ${response.code}")
                 }
                 outputFile.parentFile?.mkdirs()

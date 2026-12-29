@@ -75,8 +75,41 @@ class BookRepository(private val context: Context) {
     fun loadChapterDirection(bookId: String, chapterIndex: Int): ChapterDirection? {
         val file = getDirectionFile(bookId, chapterIndex)
         if (!file.exists()) return null
-        return runCatching {
+        val loaded = runCatching {
             json.decodeFromString<ChapterDirection>(file.readText())
+        }.getOrNull() ?: return null
+
+        if (bookId == "sample-lighthouse" && chapterIndex == 0) {
+            var changed = false
+            val hydrated = loaded.comicBeats.map { beat ->
+                val existing = beat.imagePath?.let { File(it) }?.takeIf { it.exists() && it.length() > 1024 }
+                if (existing != null) {
+                    beat
+                } else {
+                    val extracted = extractBundledSampleArt(bookId, beat.id)
+                    if (extracted != null) {
+                        changed = true
+                        beat.copy(imagePath = extracted.absolutePath)
+                    } else beat
+                }
+            }
+            if (changed) {
+                val updated = loaded.copy(comicBeats = hydrated)
+                saveChapterDirection(bookId, updated)
+                return updated
+            }
+        }
+        return loaded
+    }
+
+    private fun extractBundledSampleArt(bookId: String, beatId: String): File? {
+        return runCatching {
+            val assetPath = "sample_comics/$beatId.jpg"
+            val outFile = getComicImageFile(bookId, beatId)
+            context.assets.open(assetPath).use { input ->
+                outFile.outputStream().use { output -> input.copyTo(output) }
+            }
+            outFile.takeIf { it.exists() && it.length() > 1024 }
         }.getOrNull()
     }
 

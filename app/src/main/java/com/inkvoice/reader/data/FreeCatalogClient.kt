@@ -35,8 +35,36 @@ class FreeCatalogClient {
         .build()
 
     suspend fun fetchPopular(): List<CatalogBook> = withContext(Dispatchers.IO) {
-        fetchFeed("https://www.gutenberg.org/ebooks/search.opds/?sort_order=downloads")
+        val curated = listOf(
+            catalogEntry("1661", "The Adventures of Sherlock Holmes", "Arthur Conan Doyle"),
+            catalogEntry("345", "Dracula", "Bram Stoker"),
+            catalogEntry("84", "Frankenstein", "Mary Shelley"),
+            catalogEntry("64317", "The Great Gatsby", "F. Scott Fitzgerald"),
+            catalogEntry("36", "The War of the Worlds", "H. G. Wells"),
+            catalogEntry("164", "Twenty Thousand Leagues Under the Sea", "Jules Verne"),
+            catalogEntry("1184", "The Count of Monte Cristo", "Alexandre Dumas"),
+            catalogEntry("120", "Treasure Island", "Robert Louis Stevenson"),
+            catalogEntry("11", "Alice's Adventures in Wonderland", "Lewis Carroll"),
+            catalogEntry("62", "A Princess of Mars", "Edgar Rice Burroughs"),
+            catalogEntry("1257", "The Three Musketeers", "Alexandre Dumas"),
+            catalogEntry("35", "The Time Machine", "H. G. Wells"),
+            catalogEntry("1727", "The Odyssey", "Homer"),
+            catalogEntry("16", "Peter Pan", "J. M. Barrie")
+        )
+        val livePopular = runCatching {
+            fetchFeed("https://www.gutenberg.org/ebooks/search.opds/?sort_order=downloads")
+        }.getOrDefault(emptyList())
+        val seen = curated.map { it.gutenbergId }.toSet()
+        curated + livePopular.filterNot { it.gutenbergId in seen }
     }
+
+    private fun catalogEntry(id: String, title: String, author: String) = CatalogBook(
+        gutenbergId = id,
+        title = title,
+        author = author,
+        coverUrl = "https://www.gutenberg.org/cache/epub/$id/pg$id.cover.medium.jpg",
+        epubUrl = "https://www.gutenberg.org/ebooks/$id.epub3.images"
+    )
 
     suspend fun search(query: String): List<CatalogBook> = withContext(Dispatchers.IO) {
         val trimmed = query.trim()

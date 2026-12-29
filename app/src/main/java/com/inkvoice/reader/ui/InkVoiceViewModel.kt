@@ -78,6 +78,7 @@ class InkVoiceViewModel(application: Application) : AndroidViewModel(application
 
     private var playJob: Job? = null
     private var prefetchJob: Job? = null
+    private var artPreloadJob: Job? = null
 
     private val narrationController = NarrationController(
         context = application,
@@ -127,6 +128,7 @@ class InkVoiceViewModel(application: Application) : AndroidViewModel(application
 
     fun openBook(book: Book) {
         narrationController.stopAll()
+        artPreloadJob?.cancel()
         val chIdx = book.lastChapterIndex.coerceIn(0, (book.chapters.size - 1).coerceAtLeast(0))
         val pIdx = book.lastParagraphIndex.coerceAtLeast(0)
         val cachedDirection = repo.loadChapterDirection(book.id, chIdx)
@@ -144,12 +146,15 @@ class InkVoiceViewModel(application: Application) : AndroidViewModel(application
 
         if (cachedDirection == null && _uiState.value.settings.autoGenerateComics) {
             directCurrentChapter(autoIllustrate = true)
+        } else if (cachedDirection != null && _uiState.value.settings.autoGenerateComics) {
+            preloadMissingComicArt(cachedDirection.comicBeats)
         }
     }
 
     fun closeBook() {
         playJob?.cancel()
         prefetchJob?.cancel()
+        artPreloadJob?.cancel()
         narrationController.stopAll()
         persistProgress()
         _uiState.update {
@@ -168,6 +173,7 @@ class InkVoiceViewModel(application: Application) : AndroidViewModel(application
         if (index !in book.chapters.indices) return
         playJob?.cancel()
         prefetchJob?.cancel()
+        artPreloadJob?.cancel()
         narrationController.stopAll()
 
         val cachedDirection = repo.loadChapterDirection(book.id, index)
@@ -184,6 +190,8 @@ class InkVoiceViewModel(application: Application) : AndroidViewModel(application
 
         if (cachedDirection == null && _uiState.value.settings.autoGenerateComics) {
             directCurrentChapter(autoIllustrate = true)
+        } else if (cachedDirection != null && _uiState.value.settings.autoGenerateComics) {
+            preloadMissingComicArt(cachedDirection.comicBeats)
         }
     }
 
@@ -391,9 +399,7 @@ class InkVoiceViewModel(application: Application) : AndroidViewModel(application
                 }
 
                 if (autoIllustrate) {
-                    directed.direction.comicBeats.forEach { beat ->
-                        generateComicArt(beat)
-                    }
+                    preloadMissingComicArt(directed.direction.comicBeats)
                 }
             }.onFailure { err ->
                 _uiState.update {
@@ -406,43 +412,62 @@ class InkVoiceViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    private fun preloadMissingComicArt(beats: List<ComicBeat>) {
+        val missing = beats.filter { beat ->
+            val file = beat.imagePath?.let { java.io.File(it) }
+            file == null || !file.exists() || file.length() < 1024
+        }
+        if (missing.isEmpty()) return
+
+        artPreloadJob?.cancel()
+        artPreloadJob = viewModelScope.launch {
+            for (beat in missing) {
+                generateComicArtSync(beat)
+            }
+        }
+    }
+
     fun generateComicArt(beat: ComicBeat) {
+        viewModelScope.launch {
+            generateComicArtSync(beat)
+        }
+    }
+
+    private suspend fun generateComicArtSync(beat: ComicBeat) {
         val state = _uiState.value
         val book = state.activeBook ?: return
         val settings = state.settings
         if (beat.id in state.generatingBeatIds) return
 
-        viewModelScope.launch {
-            _uiState.update { it.copy(generatingBeatIds = it.generatingBeatIds + beat.id, errorMessage = null) }
-            val outFile = repo.getComicImageFile(book.id, beat.id)
-            runCatching {
-                gemini.generateComicPanel(
-                    apiKey = settings.geminiApiKey,
-                    beat = beat,
-                    artStyle = settings.artStyle,
-                    visualTone = book.storyBible.visualTone,
-                    outputFile = outFile
+        _uiState.update { it.copy(generatingBeatIds = it.generatingBeatIds + beat.id, errorMessage = null) }
+        val outFile = repo.getComicImageFile(book.id, beat.id)
+        runCatching {
+            gemini.generateComicPanel(
+                apiKey = settings.geminiApiKey,
+                beat = beat,
+                artStyle = settings.artStyle,
+                visualTone = book.storyBible.visualTone,
+                outputFile = outFile
+            )
+        }.onSuccess { file ->
+            val currentDir = _uiState.value.direction ?: return@onSuccess
+            val updatedBeats = currentDir.comicBeats.map {
+                if (it.id == beat.id) it.copy(imagePath = file.absolutePath) else it
+            }
+            val updatedDir = currentDir.copy(comicBeats = updatedBeats)
+            repo.saveChapterDirection(book.id, updatedDir)
+            _uiState.update {
+                it.copy(
+                    direction = updatedDir,
+                    generatingBeatIds = it.generatingBeatIds - beat.id
                 )
-            }.onSuccess { file ->
-                val currentDir = _uiState.value.direction ?: return@onSuccess
-                val updatedBeats = currentDir.comicBeats.map {
-                    if (it.id == beat.id) it.copy(imagePath = file.absolutePath) else it
-                }
-                val updatedDir = currentDir.copy(comicBeats = updatedBeats)
-                repo.saveChapterDirection(book.id, updatedDir)
-                _uiState.update {
-                    it.copy(
-                        direction = updatedDir,
-                        generatingBeatIds = it.generatingBeatIds - beat.id
-                    )
-                }
-            }.onFailure { err ->
-                _uiState.update {
-                    it.copy(
-                        generatingBeatIds = it.generatingBeatIds - beat.id,
-                        errorMessage = "Illustration failed: ${err.message}"
-                    )
-                }
+            }
+        }.onFailure { err ->
+            _uiState.update {
+                it.copy(
+                    generatingBeatIds = it.generatingBeatIds - beat.id,
+                    errorMessage = "Illustration failed: ${err.message}"
+                )
             }
         }
     }
