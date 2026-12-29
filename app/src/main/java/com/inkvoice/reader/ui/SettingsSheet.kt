@@ -1,6 +1,9 @@
 package com.inkvoice.reader.ui
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -10,15 +13,18 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -27,15 +33,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import com.inkvoice.reader.model.ComicDensity
+import androidx.compose.ui.unit.sp
 import com.inkvoice.reader.model.ReaderSettings
 import com.inkvoice.reader.model.ReaderTheme
 import com.inkvoice.reader.model.VoicePresets
 import com.inkvoice.reader.ui.theme.InkAmber
 
+/**
+ * Kindle-style "Aa" appearance, voice, and comic settings sheet.
+ */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SettingsSheet(
@@ -45,44 +56,95 @@ fun SettingsSheet(
 ) {
     var draft by remember(settings) { mutableStateOf(settings) }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(onDismissRequest = {
+        onSave(draft)
+        onDismiss()
+    }) {
         LazyColumn(
-            contentPadding = PaddingValues(20.dp, 4.dp, 20.dp, 40.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            contentPadding = PaddingValues(20.dp, 4.dp, 20.dp, 36.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
+            // Section 1: Kindle-style Page Theme & Font Size (live & tactile)
             item {
                 Text(
-                    text = "InkVoice Settings",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.ExtraBold
+                    text = "Page & Font",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
                 )
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // Theme circles (Light, Sepia, Dark)
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        ThemeDot(
+                            color = Color(0xFFFAFAFC),
+                            selected = draft.readerTheme == ReaderTheme.LIGHT,
+                            onClick = { draft = draft.copy(readerTheme = ReaderTheme.LIGHT) }
+                        )
+                        ThemeDot(
+                            color = Color(0xFFF6EFE0),
+                            selected = draft.readerTheme == ReaderTheme.SEPIA,
+                            onClick = { draft = draft.copy(readerTheme = ReaderTheme.SEPIA) }
+                        )
+                        ThemeDot(
+                            color = Color(0xFF14111D),
+                            selected = draft.readerTheme == ReaderTheme.DARK,
+                            onClick = { draft = draft.copy(readerTheme = ReaderTheme.DARK) }
+                        )
+                    }
+
+                    // Simple Kindle A- / A+ font size buttons
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier.clickable {
+                                draft = draft.copy(fontSizeSp = (draft.fontSizeSp - 2f).coerceAtLeast(14f))
+                            }
+                        ) {
+                            Text(
+                                text = "A-",
+                                fontFamily = FontFamily.Serif,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier.clickable {
+                                draft = draft.copy(fontSizeSp = (draft.fontSizeSp + 2f).coerceAtMost(28f))
+                            }
+                        ) {
+                            Text(
+                                text = "A+",
+                                fontFamily = FontFamily.Serif,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                            )
+                        }
+                    }
+                }
             }
 
-            // Gemini API Key
+            item { HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)) }
+
+            // Section 2: Narrator Voice
             item {
-                Text("Gemini API Key", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = InkAmber)
-                Spacer(Modifier.height(6.dp))
-                OutlinedTextField(
-                    value = draft.geminiApiKey,
-                    onValueChange = { draft = draft.copy(geminiApiKey = it) },
-                    label = { Text("Google AI Studio API Key") },
-                    placeholder = { Text("AIza...") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    modifier = Modifier.fillMaxWidth()
-                )
                 Text(
-                    text = "Powers expressive narration (gemini-3.8-flash-tts), Story Bible (gemini-helium), and comic art (gemini-nano-banana-2.1). Stored locally on your device.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp)
+                    text = "Narrator Voice",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
                 )
-            }
-
-            // Narrator Voice
-            item {
-                Text("Narrator Voice", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = InkAmber)
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(8.dp))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -91,42 +153,20 @@ fun SettingsSheet(
                         FilterChip(
                             selected = draft.voiceName == voice.id && draft.customVoiceId.isBlank(),
                             onClick = { draft = draft.copy(voiceName = voice.id, customVoiceId = "") },
-                            label = { Text("${voice.label} · ${voice.vibe}") }
+                            label = { Text(voice.label) }
                         )
                     }
                 }
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = draft.customVoiceId,
-                    onValueChange = { draft = draft.copy(customVoiceId = it) },
-                    label = { Text("Optional Custom Voice Design / Cloned ID (voice_...)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+            }
+
+            // Section 3: Comic Style
+            item {
+                Text(
+                    text = "Comic Style",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
                 )
-            }
-
-            // Expressive Narration Style
-            item {
-                Text("Narration Expression Style", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = InkAmber)
-                Spacer(Modifier.height(6.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    VoicePresets.narrationStyles.forEach { (label, prompt) ->
-                        FilterChip(
-                            selected = draft.narrationStyle == prompt,
-                            onClick = { draft = draft.copy(narrationStyle = prompt) },
-                            label = { Text(label) }
-                        )
-                    }
-                }
-            }
-
-            // Comic Art Style
-            item {
-                Text("Comic Art Style", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = InkAmber)
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(8.dp))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -141,62 +181,31 @@ fun SettingsSheet(
                 }
             }
 
-            // Comic Density
-            item {
-                Text("Comic Scene Frequency", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = InkAmber)
-                Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ComicDensity.entries.forEach { density ->
-                        FilterChip(
-                            selected = draft.comicDensity == density,
-                            onClick = { draft = draft.copy(comicDensity = density) },
-                            label = { Text(density.label) }
-                        )
-                    }
-                }
-            }
+            item { HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)) }
 
-            // Theme & Typography
+            // Section 4: Gemini API Key (clean & simple)
             item {
-                Text("Reading Theme & Font Size", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = InkAmber)
-                Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ReaderTheme.entries.forEach { theme ->
-                        FilterChip(
-                            selected = draft.readerTheme == theme,
-                            onClick = { draft = draft.copy(readerTheme = theme) },
-                            label = { Text(theme.name.lowercase().replaceFirstChar { it.uppercase() }) }
-                        )
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                Text("Text size: ${draft.fontSizeSp.toInt()}sp", style = MaterialTheme.typography.bodySmall)
-                Slider(
-                    value = draft.fontSizeSp,
-                    onValueChange = { draft = draft.copy(fontSizeSp = it) },
-                    valueRange = 14f..26f
+                Text(
+                    text = "AI Voices & Comics",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
                 )
-            }
-
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Auto-direct new chapters", fontWeight = FontWeight.SemiBold)
-                        Text(
-                            "Automatically detect key comic moments when opening a chapter.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(
-                        checked = draft.autoGenerateComics,
-                        onCheckedChange = { draft = draft.copy(autoGenerateComics = it) }
-                    )
-                }
+                Spacer(Modifier.height(6.dp))
+                OutlinedTextField(
+                    value = draft.geminiApiKey,
+                    onValueChange = { draft = draft.copy(geminiApiKey = it) },
+                    label = { Text("Gemini API Key") },
+                    placeholder = { Text("AIza...") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text(
+                    text = "Stored only on your device. Leave blank to read with your device's built-in voice.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
             }
 
             item {
@@ -205,10 +214,40 @@ fun SettingsSheet(
                         onSave(draft)
                         onDismiss()
                     },
-                    modifier = Modifier.fillMaxWidth().height(50.dp)
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
                 ) {
-                    Text("Save Settings", fontWeight = FontWeight.Bold)
+                    Text("Done", fontWeight = FontWeight.Bold)
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThemeDot(
+    color: Color,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        shape = CircleShape,
+        color = color,
+        border = BorderStroke(
+            width = if (selected) 3.dp else 1.dp,
+            color = if (selected) InkAmber else Color.Gray.copy(alpha = 0.5f)
+        ),
+        modifier = Modifier
+            .size(38.dp)
+            .clickable(onClick = onClick)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            if (selected) {
+                Text(
+                    text = "✓",
+                    color = InkAmber,
+                    fontWeight = FontWeight.Black,
+                    fontSize = 16.sp
+                )
             }
         }
     }

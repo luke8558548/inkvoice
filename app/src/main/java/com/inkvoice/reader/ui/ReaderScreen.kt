@@ -1,8 +1,13 @@
 package com.inkvoice.reader.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -14,8 +19,10 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -26,18 +33,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -49,21 +53,18 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -72,6 +73,13 @@ import com.inkvoice.reader.model.ComicBeat
 import com.inkvoice.reader.model.ViewMode
 import com.inkvoice.reader.ui.theme.InkAmber
 
+/**
+ * Kindle-inspired distraction-free Reader & Comic Theater.
+ * - Tap the page to show/hide top & bottom controls.
+ * - Clean serif typography with generous reading margins.
+ * - On Galaxy Tab (>= 720dp), displays a classic two-page book spread: text left, live comic right.
+ * - On Samsung Phone, displays inline comic moments + one-tap full-screen Comic Theater.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReaderScreen(
@@ -80,51 +88,233 @@ fun ReaderScreen(
 ) {
     val book = state.activeBook ?: return
     val chapter = state.activeChapter ?: return
+    var showControls by remember { mutableStateOf(true) }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                navigationIcon = {
-                    IconButton(onClick = { viewModel.closeBook() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to Library")
-                    }
-                },
-                title = {
-                    Column {
-                        Text(
-                            text = book.title,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
+        // Main Distraction-Free Reading / Comic Surface
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+        ) {
+            val isTabletSpread = maxWidth >= 720.dp
+
+            when {
+                state.viewMode == ViewMode.THEATER -> {
+                    ComicTheaterView(
+                        state = state,
+                        isWideScreen = isTabletSpread,
+                        onToggleControls = { showControls = !showControls },
+                        onSelectBeat = { viewModel.jumpToComicBeat(it) },
+                        onGenerateArt = { viewModel.generateComicArt(it) },
+                        onDirectChapter = { viewModel.directCurrentChapter(autoIllustrate = true) }
+                    )
+                }
+                isTabletSpread -> {
+                    // Galaxy Tab: Two-page spread (Book Page on left, Illustrated Comic Page on right)
+                    Row(modifier = Modifier.fillMaxSize()) {
+                        KindlePageList(
+                            state = state,
+                            showInlineComics = false,
+                            onTapPage = { showControls = !showControls },
+                            onSelectParagraph = { viewModel.selectParagraph(it, startPlayback = state.isPlaying) },
+                            onGenerateArt = { viewModel.generateComicArt(it) },
+                            onOpenTheater = { viewModel.setViewMode(ViewMode.THEATER) },
+                            modifier = Modifier.weight(1.1f).fillMaxHeight()
                         )
-                        Text(
-                            text = chapter.title,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                        Box(
+                            modifier = Modifier
+                                .width(1.dp)
+                                .fillMaxHeight()
+                                .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                        )
+                        TabletIllustratedPage(
+                            state = state,
+                            onTapBackground = { showControls = !showControls },
+                            onSelectBeat = { viewModel.jumpToComicBeat(it) },
+                            onGenerateArt = { viewModel.generateComicArt(it) },
+                            onDirectChapter = { viewModel.directCurrentChapter(autoIllustrate = true) },
+                            onOpenTheater = { viewModel.setViewMode(ViewMode.THEATER) },
+                            modifier = Modifier.weight(0.9f).fillMaxHeight()
                         )
                     }
-                },
-                actions = {
-                    IconButton(onClick = { viewModel.setShowChapters(true) }) {
-                        Icon(Icons.Default.List, contentDescription = "Chapters")
-                    }
-                    IconButton(onClick = { viewModel.setShowStoryBible(true) }) {
-                        Icon(Icons.Default.People, contentDescription = "Story Bible")
-                    }
-                    IconButton(onClick = { viewModel.setShowSettings(true) }) {
-                        Icon(Icons.Default.Settings, contentDescription = "Settings")
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                )
+                }
+                else -> {
+                    // Samsung Phone: Full-bleed Kindle reading page with inline comic illustrations
+                    KindlePageList(
+                        state = state,
+                        showInlineComics = true,
+                        onTapPage = { showControls = !showControls },
+                        onSelectParagraph = { viewModel.selectParagraph(it, startPlayback = state.isPlaying) },
+                        onGenerateArt = { viewModel.generateComicArt(it) },
+                        onOpenTheater = { viewModel.setViewMode(ViewMode.THEATER) },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+        }
+
+        // Subtle loading indicator at very top when AI is working
+        if (state.isDirectingChapter || state.isSynthesizingAudio) {
+            LinearProgressIndicator(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .height(3.dp)
+                    .align(Alignment.TopCenter),
+                color = InkAmber
             )
-        },
-        bottomBar = {
-            NarrationPlaybackBar(
+        }
+
+        // Kindle-style Top Overlay Bar (fades in/out on page tap)
+        AnimatedVisibility(
+            visible = showControls,
+            enter = fadeIn() + slideInVertically { -it },
+            exit = fadeOut() + slideOutVertically { -it },
+            modifier = Modifier.align(Alignment.TopCenter)
+        ) {
+            Surface(
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                shadowElevation = 6.dp
+            ) {
+                Column(modifier = Modifier.statusBarsPadding()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 6.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(onClick = { viewModel.closeBook() }) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Library")
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = book.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = chapter.title,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        // Comic Theater / Book Mode toggle
+                        IconButton(
+                            onClick = {
+                                val nextMode = if (state.viewMode == ViewMode.READER) ViewMode.THEATER else ViewMode.READER
+                                viewModel.setViewMode(nextMode)
+                            }
+                        ) {
+                            Icon(
+                                imageVector = if (state.viewMode == ViewMode.READER) Icons.Default.Movie else Icons.AutoMirrored.Filled.MenuBook,
+                                contentDescription = if (state.viewMode == ViewMode.READER) "Comic Theater" else "Reader Mode",
+                                tint = if (state.viewMode == ViewMode.THEATER) InkAmber else MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        // Chapters list
+                        IconButton(onClick = { viewModel.setShowChapters(true) }) {
+                            Icon(Icons.AutoMirrored.Filled.List, contentDescription = "Chapters")
+                        }
+                        // Kindle-style "Aa" Settings button
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier
+                                .padding(end = 6.dp)
+                                .clickable { viewModel.setShowSettings(true) }
+                        ) {
+                            Text(
+                                text = "Aa",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontFamily = FontFamily.Serif,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+
+                    // Error / Status Banner tucked cleanly inside top bar
+                    if (state.errorMessage != null || state.statusMessage != null) {
+                        val isError = state.errorMessage != null
+                        Surface(
+                            color = if (isError) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = state.errorMessage ?: state.statusMessage.orEmpty(),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (isError) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                IconButton(onClick = { viewModel.dismissBanner() }, modifier = Modifier.size(26.dp)) {
+                                    Icon(Icons.Default.Close, contentDescription = "Dismiss", modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Mini Floating Play/Pause Pill when HUD is hidden (so you can pause with 1 thumb)
+        AnimatedVisibility(
+            visible = !showControls,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .navigationBarsPadding()
+                .padding(20.dp)
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = InkAmber.copy(alpha = 0.92f),
+                shadowElevation = 6.dp,
+                modifier = Modifier
+                    .size(48.dp)
+                    .clickable { viewModel.togglePlayPause() }
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    if (state.isSynthesizingAudio) {
+                        CircularProgressIndicator(
+                            color = Color(0xFF1A1200),
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    } else {
+                        Icon(
+                            imageVector = if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                            contentDescription = if (state.isPlaying) "Pause" else "Play",
+                            tint = Color(0xFF1A1200),
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Kindle-style Bottom Narration Dock (fades in/out on page tap)
+        AnimatedVisibility(
+            visible = showControls,
+            enter = fadeIn() + slideInVertically { it },
+            exit = fadeOut() + slideOutVertically { it },
+            modifier = Modifier.align(Alignment.BottomCenter)
+        ) {
+            KindleNarrationDock(
                 state = state,
                 onTogglePlay = { viewModel.togglePlayPause() },
                 onPrev = { viewModel.previousParagraph() },
@@ -138,127 +328,6 @@ fun ReaderScreen(
                 }
             )
         }
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-        ) {
-            // Mode Switcher Bar: Reader vs Comic Theater
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surface)
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.weight(1f)) {
-                    SegmentedButton(
-                        selected = state.viewMode == ViewMode.READER,
-                        onClick = { viewModel.setViewMode(ViewMode.READER) },
-                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                        icon = { Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                    ) {
-                        Text("Reader", fontWeight = FontWeight.SemiBold)
-                    }
-                    SegmentedButton(
-                        selected = state.viewMode == ViewMode.THEATER,
-                        onClick = { viewModel.setViewMode(ViewMode.THEATER) },
-                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                        icon = { Icon(Icons.Default.Movie, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                    ) {
-                        Text("Comic Theater", fontWeight = FontWeight.SemiBold)
-                    }
-                }
-            }
-
-            if (state.isDirectingChapter || state.isSynthesizingAudio) {
-                LinearProgressIndicator(
-                    modifier = Modifier.fillMaxWidth(),
-                    color = InkAmber
-                )
-            }
-
-            // Status / Error Banner
-            AnimatedVisibility(visible = state.errorMessage != null || state.statusMessage != null) {
-                val isError = state.errorMessage != null
-                Surface(
-                    color = if (isError) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceVariant,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = state.errorMessage ?: state.statusMessage.orEmpty(),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (isError) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f)
-                        )
-                        IconButton(onClick = { viewModel.dismissBanner() }, modifier = Modifier.size(28.dp)) {
-                            Icon(Icons.Default.Close, contentDescription = "Dismiss", modifier = Modifier.size(16.dp))
-                        }
-                    }
-                }
-            }
-
-            // Adaptive Content Area: Split-screen on Galaxy Tab (>= 720dp), single-column on Samsung Phone
-            BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                val isTabletSplit = maxWidth >= 720.dp
-
-                when {
-                    state.viewMode == ViewMode.THEATER -> {
-                        ComicTheaterView(
-                            state = state,
-                            isWideScreen = isTabletSplit,
-                            onSelectBeat = { viewModel.jumpToComicBeat(it) },
-                            onGenerateArt = { viewModel.generateComicArt(it) },
-                            onDirectChapter = { viewModel.directCurrentChapter(autoIllustrate = true) }
-                        )
-                    }
-                    isTabletSplit -> {
-                        // Galaxy Tab Split-Pane: Left = Ebook Reader, Right = Live Pinned Comic Stage
-                        Row(modifier = Modifier.fillMaxSize()) {
-                            EbookParagraphList(
-                                state = state,
-                                showInlineComics = false,
-                                onSelectParagraph = { viewModel.selectParagraph(it, startPlayback = true) },
-                                onGenerateArt = { viewModel.generateComicArt(it) },
-                                onOpenTheater = { viewModel.setViewMode(ViewMode.THEATER) },
-                                modifier = Modifier.weight(1.15f).fillMaxHeight()
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .width(1.dp)
-                                    .fillMaxHeight()
-                                    .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
-                            )
-                            TabletComicSidePane(
-                                state = state,
-                                onSelectBeat = { viewModel.jumpToComicBeat(it) },
-                                onGenerateArt = { viewModel.generateComicArt(it) },
-                                onDirectChapter = { viewModel.directCurrentChapter(autoIllustrate = true) },
-                                onOpenTheater = { viewModel.setViewMode(ViewMode.THEATER) },
-                                modifier = Modifier.weight(0.85f).fillMaxHeight()
-                            )
-                        }
-                    }
-                    else -> {
-                        // Samsung Phone: Reader with inline comic panels at key story moments
-                        EbookParagraphList(
-                            state = state,
-                            showInlineComics = true,
-                            onSelectParagraph = { viewModel.selectParagraph(it, startPlayback = true) },
-                            onGenerateArt = { viewModel.generateComicArt(it) },
-                            onOpenTheater = { viewModel.setViewMode(ViewMode.THEATER) },
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-                }
-            }
-        }
     }
 
     // Chapters Bottom Sheet
@@ -267,6 +336,7 @@ fun ReaderScreen(
             Text(
                 text = "Chapters",
                 style = MaterialTheme.typography.titleLarge,
+                fontFamily = FontFamily.Serif,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
             )
@@ -282,92 +352,12 @@ fun ReaderScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "${idx + 1}. ${ch.title}",
+                            text = ch.title,
                             style = MaterialTheme.typography.bodyLarge,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                             color = if (selected) InkAmber else MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.weight(1f)
                         )
-                        Text(
-                            text = "${ch.paragraphs.size} ¶",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    // Story Bible Bottom Sheet (Cross-chapter Character & Location Continuity)
-    if (state.showStoryBibleSheet) {
-        ModalBottomSheet(onDismissRequest = { viewModel.setShowStoryBible(false) }) {
-            LazyColumn(
-                contentPadding = PaddingValues(20.dp, 8.dp, 20.dp, 36.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                item {
-                    Text(
-                        text = "Story Bible (Visual Continuity)",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "Characters and locations are tracked across chapters so comic panels stay visually consistent.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                if (book.storyBible.characters.isEmpty() && book.storyBible.locations.isEmpty()) {
-                    item {
-                        Text(
-                            text = "Tap “Direct Chapter” to extract characters, settings, and key comic moments from this book.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.padding(vertical = 12.dp)
-                        )
-                    }
-                }
-                if (book.storyBible.characters.isNotEmpty()) {
-                    item {
-                        Text("Characters", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = InkAmber)
-                    }
-                    items(book.storyBible.characters) { c ->
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(12.dp)) {
-                                Text(c.name, fontWeight = FontWeight.Bold)
-                                if (c.aliases.isNotEmpty()) {
-                                    Text(
-                                        "Aliases: ${c.aliases.joinToString()}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = InkAmber
-                                    )
-                                }
-                                Spacer(Modifier.height(4.dp))
-                                Text(c.visualDescription, style = MaterialTheme.typography.bodySmall)
-                            }
-                        }
-                    }
-                }
-                if (book.storyBible.locations.isNotEmpty()) {
-                    item {
-                        Text("Locations", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = InkAmber)
-                    }
-                    items(book.storyBible.locations) { loc ->
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(12.dp)) {
-                                Text(loc.name, fontWeight = FontWeight.Bold)
-                                Spacer(Modifier.height(4.dp))
-                                Text(loc.visualDescription, style = MaterialTheme.typography.bodySmall)
-                            }
-                        }
                     }
                 }
             }
@@ -376,9 +366,10 @@ fun ReaderScreen(
 }
 
 @Composable
-private fun EbookParagraphList(
+private fun KindlePageList(
     state: InkVoiceUiState,
     showInlineComics: Boolean,
+    onTapPage: () -> Unit,
     onSelectParagraph: (Int) -> Unit,
     onGenerateArt: (ComicBeat) -> Unit,
     onOpenTheater: () -> Unit,
@@ -396,44 +387,54 @@ private fun EbookParagraphList(
 
     LazyColumn(
         state = listState,
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-        modifier = modifier
+        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 72.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        modifier = modifier.clickable(
+            indication = null,
+            interactionSource = remember { MutableInteractionSource() }
+        ) { onTapPage() }
     ) {
-        itemsIndexed(chapter.paragraphs) { idx, paragraph ->
-            val isCurrent = idx == state.paragraphIndex
-            val cue = state.direction?.paragraphStyles?.get(idx)
+        item {
+            Text(
+                text = chapter.title,
+                style = MaterialTheme.typography.headlineSmall,
+                fontFamily = FontFamily.Serif,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(bottom = 8.dp)
+            )
+        }
 
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = if (isCurrent) InkAmber.copy(alpha = 0.14f) else Color.Transparent,
+        itemsIndexed(chapter.paragraphs) { idx, paragraph ->
+            val isCurrent = idx == state.paragraphIndex && (state.isPlaying || state.isSynthesizingAudio)
+
+            Text(
+                text = paragraph,
+                fontFamily = FontFamily.Serif,
+                fontSize = state.settings.fontSizeSp.sp,
+                lineHeight = (state.settings.fontSizeSp * 1.62f).sp,
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = if (isCurrent) 1f else 0.9f),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onSelectParagraph(idx) }
-            ) {
-                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-                    if (isCurrent && !cue.isNullOrBlank()) {
-                        Text(
-                            text = "🎙 $cue",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = InkAmber,
-                            fontStyle = FontStyle.Italic,
-                            modifier = Modifier.padding(bottom = 4.dp)
-                        )
-                    }
-                    Text(
-                        text = paragraph,
-                        fontSize = state.settings.fontSizeSp.sp,
-                        lineHeight = (state.settings.fontSizeSp * 1.55f).sp,
-                        color = if (isCurrent) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.86f),
-                        fontWeight = if (isCurrent) FontWeight.Medium else FontWeight.Normal
+                    .background(
+                        if (isCurrent) InkAmber.copy(alpha = 0.16f) else Color.Transparent,
+                        RoundedCornerShape(8.dp)
                     )
-                }
-            }
+                    .clickable(
+                        indication = null,
+                        interactionSource = remember { MutableInteractionSource() }
+                    ) {
+                        if (idx != state.paragraphIndex) {
+                            onSelectParagraph(idx)
+                        } else {
+                            onTapPage()
+                        }
+                    }
+                    .padding(horizontal = if (isCurrent) 8.dp else 0.dp, vertical = if (isCurrent) 6.dp else 0.dp)
+            )
 
             if (showInlineComics) {
                 beatsByParagraph[idx]?.forEach { beat ->
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(4.dp))
                     ComicPanelCard(
                         beat = beat,
                         isGenerating = beat.id in state.generatingBeatIds,
@@ -444,13 +445,15 @@ private fun EbookParagraphList(
                 }
             }
         }
-        item { Spacer(Modifier.height(24.dp)) }
+
+        item { Spacer(Modifier.height(80.dp)) }
     }
 }
 
 @Composable
-private fun TabletComicSidePane(
+private fun TabletIllustratedPage(
     state: InkVoiceUiState,
+    onTapBackground: () -> Unit,
     onSelectBeat: (ComicBeat) -> Unit,
     onGenerateArt: (ComicBeat) -> Unit,
     onDirectChapter: () -> Unit,
@@ -462,27 +465,14 @@ private fun TabletComicSidePane(
 
     Column(
         modifier = modifier
-            .background(MaterialTheme.colorScheme.surface)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .clickable(
+                indication = null,
+                interactionSource = remember { MutableInteractionSource() }
+            ) { onTapBackground() }
+            .padding(horizontal = 24.dp, vertical = 72.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = "Live Comic Stage",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.ExtraBold
-            )
-            AssistChip(
-                onClick = onDirectChapter,
-                label = { Text(if (beats.isEmpty()) "Direct Chapter" else "Refresh Scenes") },
-                leadingIcon = { Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp)) }
-            )
-        }
-
         if (activeBeat != null) {
             ComicPanelCard(
                 beat = activeBeat,
@@ -491,67 +481,32 @@ private fun TabletComicSidePane(
                 onGenerateArt = { onGenerateArt(activeBeat) },
                 onOpenTheater = onOpenTheater
             )
-
-            Text(
-                text = "Chapter Key Moments (${beats.size})",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.weight(1f)
-            ) {
-                items(beats, key = { it.id }) { beat ->
-                    val selected = beat.id == activeBeat.id
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (selected) InkAmber.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceVariant,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onSelectBeat(beat) }
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = beat.title,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (selected) InkAmber else MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = beat.caption,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Text(
-                                text = "¶${beat.anchorParagraphIndex + 1}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+            if (beats.size > 1) {
+                Spacer(Modifier.height(14.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(beats, key = { it.id }) { beat ->
+                        FilterChip(
+                            selected = beat.id == activeBeat.id,
+                            onClick = { onSelectBeat(beat) },
+                            label = { Text(beat.title) }
+                        )
                     }
                 }
             }
         } else {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = InkAmber, modifier = Modifier.size(40.dp))
-                    Spacer(Modifier.height(10.dp))
-                    Text("No comic scenes directed yet", fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(6.dp))
-                    Button(
-                        onClick = onDirectChapter,
-                        colors = ButtonDefaults.buttonColors(containerColor = InkAmber, contentColor = Color(0xFF1A1200))
-                    ) {
-                        Text("Find & Illustrate Key Scenes", fontWeight = FontWeight.Bold)
-                    }
-                }
+            Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = InkAmber, modifier = Modifier.size(36.dp))
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = "Illustrate this chapter's key moments",
+                style = MaterialTheme.typography.titleMedium,
+                fontFamily = FontFamily.Serif
+            )
+            Spacer(Modifier.height(12.dp))
+            Button(
+                onClick = onDirectChapter,
+                colors = ButtonDefaults.buttonColors(containerColor = InkAmber, contentColor = Color(0xFF1A1200))
+            ) {
+                Text("Create Comic Scenes", fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -561,6 +516,7 @@ private fun TabletComicSidePane(
 private fun ComicTheaterView(
     state: InkVoiceUiState,
     isWideScreen: Boolean,
+    onToggleControls: () -> Unit,
     onSelectBeat: (ComicBeat) -> Unit,
     onGenerateArt: (ComicBeat) -> Unit,
     onDirectChapter: () -> Unit
@@ -570,28 +526,27 @@ private fun ComicTheaterView(
     val currentText = state.activeChapter?.paragraphs?.getOrNull(state.paragraphIndex).orEmpty()
 
     if (activeBeat == null) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.padding(24.dp)
-            ) {
-                Icon(Icons.Default.Movie, contentDescription = null, tint = InkAmber, modifier = Modifier.size(48.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clickable(
+                    indication = null,
+                    interactionSource = remember { MutableInteractionSource() }
+                ) { onToggleControls() },
+            contentAlignment = Alignment.Center
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(28.dp)) {
+                Icon(Icons.Default.Movie, contentDescription = null, tint = InkAmber, modifier = Modifier.size(44.dp))
                 Spacer(Modifier.height(12.dp))
-                Text("Comic Theater Ready", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "Let Gemini scan this chapter to build your Story Bible and illustrate its key dramatic moments.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(16.dp))
+                Text("Comic Theater", style = MaterialTheme.typography.headlineSmall, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(8.dp))
                 Button(
                     onClick = onDirectChapter,
                     colors = ButtonDefaults.buttonColors(containerColor = InkAmber, contentColor = Color(0xFF1A1200))
                 ) {
-                    Icon(Icons.Default.AutoAwesome, contentDescription = null)
+                    Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Direct & Illustrate Chapter", fontWeight = FontWeight.Bold)
+                    Text("Illustrate Key Scenes", fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -599,18 +554,28 @@ private fun ComicTheaterView(
     }
 
     LazyColumn(
-        contentPadding = PaddingValues(horizontal = if (isWideScreen) 64.dp else 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-        modifier = Modifier.fillMaxSize()
+        contentPadding = PaddingValues(
+            horizontal = if (isWideScreen) 72.dp else 18.dp,
+            vertical = 76.dp
+        ),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .clickable(
+                indication = null,
+                interactionSource = remember { MutableInteractionSource() }
+            ) { onToggleControls() }
     ) {
-        item {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(beats, key = { it.id }) { beat ->
-                    FilterChip(
-                        selected = beat.id == activeBeat.id,
-                        onClick = { onSelectBeat(beat) },
-                        label = { Text(beat.title) }
-                    )
+        if (beats.size > 1) {
+            item {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(beats, key = { it.id }) { beat ->
+                        FilterChip(
+                            selected = beat.id == activeBeat.id,
+                            onClick = { onSelectBeat(beat) },
+                            label = { Text(beat.title) }
+                        )
+                    }
                 }
             }
         }
@@ -624,47 +589,21 @@ private fun ComicTheaterView(
             )
         }
 
-        // Live synced narration transcript card beneath the comic panel
         item {
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = "NOW READING • ¶${state.paragraphIndex + 1}",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = InkAmber
-                        )
-                        state.direction?.paragraphStyles?.get(state.paragraphIndex)?.let { cue ->
-                            Text(
-                                text = cue,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontStyle = FontStyle.Italic,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = currentText,
-                        fontSize = (state.settings.fontSizeSp).sp,
-                        lineHeight = (state.settings.fontSizeSp * 1.5f).sp
-                    )
-                }
-            }
+            Text(
+                text = currentText,
+                fontFamily = FontFamily.Serif,
+                fontSize = state.settings.fontSizeSp.sp,
+                lineHeight = (state.settings.fontSizeSp * 1.55f).sp,
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.92f),
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
         }
     }
 }
 
 @Composable
-private fun NarrationPlaybackBar(
+private fun KindleNarrationDock(
     state: InkVoiceUiState,
     onTogglePlay: () -> Unit,
     onPrev: () -> Unit,
@@ -676,50 +615,42 @@ private fun NarrationPlaybackBar(
     val progress = ((state.paragraphIndex + 1).toFloat() / totalParas.toFloat()).coerceIn(0f, 1f)
 
     Surface(
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 6.dp,
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
         shadowElevation = 8.dp
     ) {
-        Column {
+        Column(modifier = Modifier.navigationBarsPadding()) {
             LinearProgressIndicator(
                 progress = { progress },
-                modifier = Modifier.fillMaxWidth().height(3.dp),
-                color = InkAmber
+                modifier = Modifier.fillMaxWidth().height(2.5.dp),
+                color = InkAmber,
+                trackColor = MaterialTheme.colorScheme.surfaceVariant
             )
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                // Speed & Voice Pill
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    modifier = Modifier.clickable { onCycleSpeed() }
-                ) {
-                    Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
-                        Text(
-                            text = "${"%.2f".format(state.settings.playbackSpeed).trimEnd('0').trimEnd('.')}x",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = InkAmber
-                        )
-                        Text(
-                            text = if (state.settings.geminiApiKey.isNotBlank()) state.settings.activeVoice else "Device TTS",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1
-                        )
-                    }
-                }
+                // Speed Pill
+                Text(
+                    text = "${"%.2f".format(state.settings.playbackSpeed).trimEnd('0').trimEnd('.')}x",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .clickable { onCycleSpeed() }
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                )
 
-                // Core Transport Controls
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Clean Play/Pause + Skip Controls
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
                     IconButton(onClick = onPrev) {
-                        Icon(Icons.Default.SkipPrevious, contentDescription = "Previous paragraph")
+                        Icon(Icons.Default.SkipPrevious, contentDescription = "Previous")
                     }
                     Surface(
                         shape = CircleShape,
@@ -733,7 +664,7 @@ private fun NarrationPlaybackBar(
                                 CircularProgressIndicator(
                                     color = Color(0xFF1A1200),
                                     strokeWidth = 2.5.dp,
-                                    modifier = Modifier.size(24.dp)
+                                    modifier = Modifier.size(22.dp)
                                 )
                             } else {
                                 Icon(
@@ -746,33 +677,20 @@ private fun NarrationPlaybackBar(
                         }
                     }
                     IconButton(onClick = onNext) {
-                        Icon(Icons.Default.SkipNext, contentDescription = "Next paragraph")
+                        Icon(Icons.Default.SkipNext, contentDescription = "Next")
                     }
                 }
 
-                // Direct & Illustrate Chapter Trigger
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    modifier = Modifier.clickable(enabled = !state.isDirectingChapter) { onDirectChapter() }
+                // One-tap Illustrate Scenes button
+                IconButton(
+                    onClick = onDirectChapter,
+                    enabled = !state.isDirectingChapter
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            Icons.Default.AutoAwesome,
-                            contentDescription = "Illustrate Chapter",
-                            tint = InkAmber,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            text = "Comics",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
+                    Icon(
+                        Icons.Default.AutoAwesome,
+                        contentDescription = "Illustrate Chapter",
+                        tint = InkAmber
+                    )
                 }
             }
         }
