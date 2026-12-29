@@ -77,6 +77,9 @@ class InkVoiceViewModel(application: Application) : AndroidViewModel(application
         },
         onIsPlayingChanged = { playing ->
             _uiState.update { it.copy(isPlaying = playing) }
+        },
+        onError = { msg ->
+            _uiState.update { it.copy(errorMessage = msg, isPlaying = false, isSynthesizingAudio = false) }
         }
     )
 
@@ -226,57 +229,69 @@ class InkVoiceViewModel(application: Application) : AndroidViewModel(application
 
         playJob?.cancel()
         playJob = viewModelScope.launch {
-            _uiState.update { it.copy(paragraphIndex = paragraphIdx, errorMessage = null) }
-            persistProgress()
+            try {
+                _uiState.update { it.copy(paragraphIndex = paragraphIdx, errorMessage = null) }
+                persistProgress()
 
-            val settings = _uiState.value.settings
-            if (settings.geminiApiKey.isBlank()) {
+                val settings = _uiState.value.settings
+                if (settings.geminiApiKey.isBlank()) {
+                    _uiState.update {
+                        it.copy(
+                            isSynthesizingAudio = false,
+                            statusMessage = "Using device voice (add Gemini API key in Settings for expressive AI narration & comics)"
+                        )
+                    }
+                    narrationController.speakWithSystemTts(text, settings.playbackSpeed)
+                    return@launch
+                }
+
+                val voice = settings.activeVoice
+                val cacheFile = repo.getAudioCacheFile(book.id, chapter.index, paragraphIdx, voice)
+                val styleCue = buildStyleDirection(settings.narrationStyle, _uiState.value.direction?.paragraphStyles?.get(paragraphIdx))
+
+                if (!cacheFile.exists() || cacheFile.length() == 0L) {
+                    _uiState.update { it.copy(isSynthesizingAudio = true) }
+                    val result = runCatching {
+                        gemini.synthesizeSpeech(
+                            apiKey = settings.geminiApiKey,
+                            text = text,
+                            voice = voice,
+                            styleDirection = styleCue,
+                            outputFile = cacheFile
+                        )
+                    }
+                    _uiState.update { it.copy(isSynthesizingAudio = false) }
+                    if (result.isFailure) {
+                        _uiState.update {
+                            it.copy(errorMessage = "TTS error: ${result.exceptionOrNull()?.message}")
+                        }
+                        return@launch
+                    }
+                }
+
+                val artworkPath = _uiState.value.activeComicBeat?.imagePath ?: book.coverPath
+                narrationController.playAudioFile(
+                    audioFile = cacheFile,
+                    bookTitle = book.title,
+                    chapterTitle = chapter.title,
+                    author = book.author,
+                    artworkPath = artworkPath,
+                    speed = settings.playbackSpeed
+                )
+
+                // Look-ahead prefetch next 2 paragraphs so transitions stay smooth
+                prefetchUpcomingParagraphs(book, chapter, paragraphIdx + 1)
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
                 _uiState.update {
                     it.copy(
                         isSynthesizingAudio = false,
-                        statusMessage = "Using device voice (add Gemini API key in Settings for expressive AI narration & comics)"
+                        isPlaying = false,
+                        errorMessage = "Playback failed: ${t.message ?: t.javaClass.simpleName}"
                     )
                 }
-                narrationController.speakWithSystemTts(text, settings.playbackSpeed)
-                return@launch
             }
-
-            val voice = settings.activeVoice
-            val cacheFile = repo.getAudioCacheFile(book.id, chapter.index, paragraphIdx, voice)
-            val styleCue = buildStyleDirection(settings.narrationStyle, _uiState.value.direction?.paragraphStyles?.get(paragraphIdx))
-
-            if (!cacheFile.exists() || cacheFile.length() == 0L) {
-                _uiState.update { it.copy(isSynthesizingAudio = true) }
-                val result = runCatching {
-                    gemini.synthesizeSpeech(
-                        apiKey = settings.geminiApiKey,
-                        text = text,
-                        voice = voice,
-                        styleDirection = styleCue,
-                        outputFile = cacheFile
-                    )
-                }
-                _uiState.update { it.copy(isSynthesizingAudio = false) }
-                if (result.isFailure) {
-                    _uiState.update {
-                        it.copy(errorMessage = "TTS error: ${result.exceptionOrNull()?.message}")
-                    }
-                    return@launch
-                }
-            }
-
-            val artworkPath = _uiState.value.activeComicBeat?.imagePath ?: book.coverPath
-            narrationController.playAudioFile(
-                audioFile = cacheFile,
-                bookTitle = book.title,
-                chapterTitle = chapter.title,
-                author = book.author,
-                artworkPath = artworkPath,
-                speed = settings.playbackSpeed
-            )
-
-            // Look-ahead prefetch next 2 paragraphs so transitions stay smooth
-            prefetchUpcomingParagraphs(book, chapter, paragraphIdx + 1)
         }
     }
 
