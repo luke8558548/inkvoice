@@ -81,12 +81,13 @@ class BookRepository(private val context: Context) {
 
         if (bookId == "sample-lighthouse" && chapterIndex == 0) {
             var changed = false
-            val hydrated = loaded.comicBeats.map { beat ->
+            val hydrated = loaded.comicBeats.mapIndexed { idx, beat ->
                 val existing = beat.imagePath?.let { File(it) }?.takeIf { it.exists() && it.length() > 1024 }
                 if (existing != null) {
                     beat
                 } else {
-                    val extracted = extractBundledSampleArt(bookId, beat.id)
+                    val assetName = "sample-beat-${idx + 1}"
+                    val extracted = extractBundledSampleArt(bookId, assetName, beat.id)
                     if (extracted != null) {
                         changed = true
                         beat.copy(imagePath = extracted.absolutePath)
@@ -102,10 +103,10 @@ class BookRepository(private val context: Context) {
         return loaded
     }
 
-    private fun extractBundledSampleArt(bookId: String, beatId: String): File? {
+    private fun extractBundledSampleArt(bookId: String, assetBaseName: String, targetBeatId: String): File? {
         return runCatching {
-            val assetPath = "sample_comics/$beatId.jpg"
-            val outFile = getComicImageFile(bookId, beatId)
+            val assetPath = "sample_comics/$assetBaseName.jpg"
+            val outFile = getComicImageFile(bookId, targetBeatId)
             context.assets.open(assetPath).use { input ->
                 outFile.outputStream().use { output -> input.copyTo(output) }
             }

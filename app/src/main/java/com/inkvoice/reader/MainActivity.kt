@@ -58,6 +58,15 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            // Native folder picker for the 3rd "My Folder" tab
+            val folderPicker = rememberLauncherForActivityResult(
+                ActivityResultContracts.OpenDocumentTree()
+            ) { treeUri ->
+                if (treeUri != null) {
+                    vm.linkFolder(treeUri)
+                }
+            }
+
             InkVoiceTheme(readerTheme = state.settings.readerTheme) {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     if (state.activeBook == null) {
@@ -77,7 +86,10 @@ class MainActivity : ComponentActivity() {
                             onOpenSettings = { vm.setShowSettings(true) },
                             onToggleDayNight = { vm.toggleDayNightMode() },
                             onLoadCatalog = { vm.loadFreeCatalog(it) },
-                            onDownloadCatalogBook = { vm.downloadCatalogBook(it) }
+                            onDownloadCatalogBook = { vm.downloadCatalogBook(it) },
+                            onPickFolder = { folderPicker.launch(null) },
+                            onRefreshFolder = { vm.refreshLinkedFolder() },
+                            onImportFolderBook = { uriStr -> vm.importDocument(android.net.Uri.parse(uriStr)) }
                         )
                     } else {
                         ReaderScreen(

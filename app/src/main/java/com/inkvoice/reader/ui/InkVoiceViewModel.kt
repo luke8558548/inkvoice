@@ -26,6 +26,12 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+data class FolderBookItem(
+    val uriString: String,
+    val name: String,
+    val sizeBytes: Long
+)
+
 data class InkVoiceUiState(
     val library: List<Book> = emptyList(),
     val activeBook: Book? = null,
@@ -48,7 +54,9 @@ data class InkVoiceUiState(
     val catalogQuery: String = "",
     val isLoadingCatalog: Boolean = false,
     val downloadingCatalogId: String? = null,
-    val catalogError: String? = null
+    val catalogError: String? = null,
+    val linkedFolderBooks: List<FolderBookItem> = emptyList(),
+    val isScanningFolder: Boolean = false
 ) {
     val activeChapter: Chapter?
         get() = activeBook?.chapters?.getOrNull(chapterIndex)
@@ -538,6 +546,58 @@ class InkVoiceViewModel(application: Application) : AndroidViewModel(application
                     )
                 }
             }
+        }
+    }
+
+    fun linkFolder(treeUri: Uri) {
+        val app = getApplication<Application>()
+        runCatching {
+            app.contentResolver.takePersistableUriPermission(
+                treeUri,
+                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        }
+        val updated = _uiState.value.settings.copy(linkedFolderUri = treeUri.toString())
+        updateSettings(updated)
+        refreshLinkedFolder()
+    }
+
+    fun refreshLinkedFolder() {
+        val uriStr = _uiState.value.settings.linkedFolderUri
+        if (uriStr.isBlank()) {
+            _uiState.update { it.copy(linkedFolderBooks = emptyList(), isScanningFolder = false) }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isScanningFolder = true) }
+            val found = withContext(Dispatchers.IO) {
+                runCatching {
+                    val app = getApplication<Application>()
+                    val treeUri = Uri.parse(uriStr)
+                    val docId = android.provider.DocumentsContract.getTreeDocumentId(treeUri)
+                    val childrenUri = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, docId)
+                    val projection = arrayOf(
+                        android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                        android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                        android.provider.DocumentsContract.Document.COLUMN_SIZE
+                    )
+                    val list = mutableListOf<FolderBookItem>()
+                    app.contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+                        while (cursor.moveToNext()) {
+                            val childId = cursor.getString(0) ?: continue
+                            val name = cursor.getString(1) ?: continue
+                            val size = cursor.getLong(2)
+                            val lower = name.lowercase()
+                            if (lower.endsWith(".epub") || lower.endsWith(".txt")) {
+                                val docUri = android.provider.DocumentsContract.buildDocumentUriUsingTree(treeUri, childId)
+                                list.add(FolderBookItem(docUri.toString(), name, size))
+                            }
+                        }
+                    }
+                    list.sortedBy { it.name.lowercase() }
+                }.getOrDefault(emptyList())
+            }
+            _uiState.update { it.copy(linkedFolderBooks = found, isScanningFolder = false) }
         }
     }
 

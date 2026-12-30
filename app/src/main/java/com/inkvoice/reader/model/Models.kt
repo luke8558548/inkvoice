@@ -91,7 +91,8 @@ data class ReaderSettings(
     val fontSizeSp: Float = 18f,
     val readerTheme: ReaderTheme = ReaderTheme.LIGHT,
     val playbackSpeed: Float = 1.0f,
-    val autoGenerateComics: Boolean = true
+    val autoGenerateComics: Boolean = true,
+    val linkedFolderUri: String = ""
 ) {
     val activeVoice: String
         get() = customVoiceId.trim().ifEmpty { voiceName }

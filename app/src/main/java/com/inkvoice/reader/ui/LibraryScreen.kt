@@ -31,9 +31,12 @@ import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -86,15 +89,20 @@ fun LibraryScreen(
     onOpenSettings: () -> Unit,
     onToggleDayNight: () -> Unit,
     onLoadCatalog: (String) -> Unit,
-    onDownloadCatalogBook: (CatalogBook) -> Unit
+    onDownloadCatalogBook: (CatalogBook) -> Unit,
+    onPickFolder: () -> Unit,
+    onRefreshFolder: () -> Unit,
+    onImportFolderBook: (String) -> Unit
 ) {
-    var selectedTab by remember { mutableIntStateOf(0) } // 0 = My Books, 1 = Free Books (70k+)
+    var selectedTab by remember { mutableIntStateOf(0) } // 0 = My Books, 1 = Free Store, 2 = My Folder
     var searchText by remember { mutableStateOf(state.catalogQuery) }
     val isNight = state.settings.readerTheme == ReaderTheme.DARK
 
     LaunchedEffect(selectedTab) {
         if (selectedTab == 1 && state.catalogBooks.isEmpty() && !state.isLoadingCatalog) {
             onLoadCatalog("")
+        } else if (selectedTab == 2 && state.settings.linkedFolderUri.isNotBlank()) {
+            onRefreshFolder()
         }
     }
 
@@ -103,7 +111,11 @@ fun LibraryScreen(
             TopAppBar(
                 title = {
                     Text(
-                        text = if (selectedTab == 0) "Library" else "Free Books",
+                        text = when (selectedTab) {
+                            0 -> "Library"
+                            1 -> "Free Books"
+                            else -> "My Folder"
+                        },
                         style = MaterialTheme.typography.headlineSmall,
                         fontFamily = FontFamily.Serif,
                         fontWeight = FontWeight.Bold
@@ -150,61 +162,186 @@ fun LibraryScreen(
                 .fillMaxSize()
                 .padding(padding)
         ) {
-            // Kindle-style Library / Discover Free Books switcher
+            // 3-tab Kindle-style top switcher: My Books | Free Store | My Folder
             SingleChoiceSegmentedButtonRow(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 6.dp)
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
             ) {
                 SegmentedButton(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
-                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                    icon = { Icon(Icons.Default.AutoStories, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
+                    icon = { Icon(Icons.Default.AutoStories, contentDescription = null, modifier = Modifier.size(15.dp)) }
                 ) {
-                    Text("My Books", fontWeight = FontWeight.SemiBold)
+                    Text("Books", fontWeight = FontWeight.SemiBold, maxLines = 1)
                 }
                 SegmentedButton(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
-                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                    icon = { Icon(Icons.Default.Explore, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
+                    icon = { Icon(Icons.Default.Explore, contentDescription = null, modifier = Modifier.size(15.dp)) }
                 ) {
-                    Text("Free Store (70k+)", fontWeight = FontWeight.SemiBold)
+                    Text("Free Store", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
+                SegmentedButton(
+                    selected = selectedTab == 2,
+                    onClick = { selectedTab = 2 },
+                    shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
+                    icon = { Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(15.dp)) }
+                ) {
+                    Text("My Folder", fontWeight = FontWeight.SemiBold, maxLines = 1)
                 }
             }
 
-            if (selectedTab == 0) {
-                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                    val columns = when {
-                        maxWidth >= 960.dp -> 5
-                        maxWidth >= 600.dp -> 4
-                        else -> 2
-                    }
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(columns),
-                        contentPadding = PaddingValues(18.dp, 12.dp, 18.dp, 96.dp),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(22.dp),
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        items(state.library, key = { it.id }) { book ->
-                            KindleBookItem(
-                                book = book,
-                                onClick = { onOpenBook(book) },
-                                onDelete = { onDeleteBook(book.id) }
-                            )
+            when (selectedTab) {
+                0 -> {
+                    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                        val columns = when {
+                            maxWidth >= 960.dp -> 5
+                            maxWidth >= 600.dp -> 4
+                            else -> 2
+                        }
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(columns),
+                            contentPadding = PaddingValues(18.dp, 12.dp, 18.dp, 96.dp),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(22.dp),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            items(state.library, key = { it.id }) { book ->
+                                KindleBookItem(
+                                    book = book,
+                                    onClick = { onOpenBook(book) },
+                                    onDelete = { onDeleteBook(book.id) }
+                                )
+                            }
                         }
                     }
                 }
-            } else {
-                FreeCatalogTab(
-                    state = state,
-                    searchText = searchText,
-                    onSearchChange = { searchText = it },
-                    onSearchSubmit = { onLoadCatalog(searchText) },
-                    onDownload = onDownloadCatalogBook
+                1 -> {
+                    FreeCatalogTab(
+                        state = state,
+                        searchText = searchText,
+                        onSearchChange = { searchText = it },
+                        onSearchSubmit = { onLoadCatalog(searchText) },
+                        onDownload = onDownloadCatalogBook
+                    )
+                }
+                else -> {
+                    LinkedFolderTab(
+                        state = state,
+                        onPickFolder = onPickFolder,
+                        onRefresh = onRefreshFolder,
+                        onOpenFile = onImportFolderBook
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LinkedFolderTab(
+    state: InkVoiceUiState,
+    onPickFolder: () -> Unit,
+    onRefresh: () -> Unit,
+    onOpenFile: (String) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 18.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text(
+                    text = "Link a Books Folder on Your Device",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
                 )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "Pick your Downloads or Books folder once — any DRM-free .epub or .txt books you drop there will show up here ready to read & illustrate.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(onClick = onPickFolder) {
+                        Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (state.settings.linkedFolderUri.isBlank()) "Choose Folder" else "Change Folder")
+                    }
+                    if (state.settings.linkedFolderUri.isNotBlank()) {
+                        IconButton(onClick = onRefresh) {
+                            Icon(Icons.Default.Refresh, contentDescription = "Refresh folder")
+                        }
+                    }
+                }
+            }
+        }
+
+        if (state.isScanningFolder || state.isImporting) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = InkAmber)
+        }
+
+        if (state.settings.linkedFolderUri.isNotBlank() && state.linkedFolderBooks.isEmpty() && !state.isScanningFolder) {
+            Text(
+                text = "No .epub or .txt files found in that folder yet. Save any DRM-free book there and tap refresh.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(vertical = 12.dp)
+            )
+        }
+
+        androidx.compose.foundation.lazy.LazyColumn(
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(bottom = 32.dp),
+            modifier = Modifier.weight(1f)
+        ) {
+            items(state.linkedFolderBooks, key = { it.uriString }) { item ->
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    shadowElevation = 2.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenFile(item.uriString) }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.AutoStories, contentDescription = null, tint = InkAmber)
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = item.name.substringBeforeLast('.'),
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${item.name.substringAfterLast('.').uppercase()} • ${item.sizeBytes / 1024} KB",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Text(
+                            text = "Open",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = InkAmber
+                        )
+                    }
+                }
             }
         }
     }
