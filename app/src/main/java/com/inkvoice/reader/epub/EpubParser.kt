@@ -1,10 +1,18 @@
 package com.inkvoice.reader.epub
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.pdf.PdfRenderer
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import com.inkvoice.reader.model.Book
 import com.inkvoice.reader.model.Chapter
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.text.PDFTextStripper
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserFactory
 import java.io.File
@@ -13,28 +21,163 @@ import java.util.UUID
 import java.util.zip.ZipFile
 
 /**
- * Lightweight, dependency-free EPUB & TXT parser tailored for mobile reading and narration.
- * Extracts metadata, cover art, spine order, and clean paragraph arrays per chapter.
+ * Lightweight EPUB, PDF & TXT parser tailored for mobile reading and narration.
+ * Extracts metadata, cover art, chapters, and clean paragraph arrays per chapter.
  */
 object EpubParser {
 
+    @Volatile
+    private var pdfBoxInitialized = false
+
     fun importDocument(context: Context, uri: Uri, booksDir: File): Book {
         val displayName = resolveDisplayName(context, uri)
+        val mimeType = context.contentResolver.getType(uri).orEmpty().lowercase()
         val bookId = UUID.randomUUID().toString()
         val bookDir = File(booksDir, bookId).apply { mkdirs() }
+        val fallbackTitle = displayName.substringBeforeLast('.').ifBlank { "Imported Book" }
 
         val lower = displayName.lowercase()
-        return if (lower.endsWith(".txt")) {
-            val text = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                ?: error("Could not read text file")
-            parsePlainText(bookId, displayName.substringBeforeLast('.'), text)
-        } else {
-            val epubFile = File(bookDir, "source.epub")
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                epubFile.outputStream().use { output -> input.copyTo(output) }
-            } ?: error("Could not open EPUB file")
-            parseEpubFile(bookId, displayName.substringBeforeLast('.'), epubFile, bookDir)
+        return when {
+            lower.endsWith(".pdf") || mimeType == "application/pdf" -> {
+                val pdfFile = File(bookDir, "source.pdf")
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    pdfFile.outputStream().use { output -> input.copyTo(output) }
+                } ?: error("Could not open PDF file")
+                parsePdfFile(context, bookId, fallbackTitle, pdfFile, bookDir)
+            }
+            lower.endsWith(".txt") || mimeType.startsWith("text/") -> {
+                val text = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                    ?: error("Could not read text file")
+                parsePlainText(bookId, fallbackTitle, text)
+            }
+            else -> {
+                val epubFile = File(bookDir, "source.epub")
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    epubFile.outputStream().use { output -> input.copyTo(output) }
+                } ?: error("Could not open EPUB file")
+                parseEpubFile(bookId, fallbackTitle, epubFile, bookDir)
+            }
         }
+    }
+
+    private fun parsePdfFile(
+        context: Context,
+        bookId: String,
+        fallbackTitle: String,
+        pdfFile: File,
+        bookDir: File
+    ): Book {
+        if (!pdfBoxInitialized) {
+            PDFBoxResourceLoader.init(context.applicationContext)
+            pdfBoxInitialized = true
+        }
+
+        // Render page 1 as crisp cover art using Android's native PdfRenderer
+        val coverPath = renderPdfCover(pdfFile, File(bookDir, "cover.jpg"))
+
+        PDDocument.load(pdfFile).use { document ->
+            val info = document.documentInformation
+            val metaTitle = info?.title?.trim().orEmpty()
+            val metaAuthor = info?.author?.trim().orEmpty()
+            val totalPages = document.numberOfPages
+
+            val stripper = PDFTextStripper().apply {
+                sortByPosition = true
+            }
+
+            val chapters = mutableListOf<Chapter>()
+            val pagesPerChapter = 12
+            var pageStart = 1
+            while (pageStart <= totalPages) {
+                val pageEnd = (pageStart + pagesPerChapter - 1).coerceAtMost(totalPages)
+                stripper.startPage = pageStart
+                stripper.endPage = pageEnd
+                val rawText = runCatching { stripper.getText(document) }.getOrDefault("")
+                val paragraphs = cleanPdfTextToParagraphs(rawText)
+                if (paragraphs.isNotEmpty()) {
+                    val label = if (totalPages <= pagesPerChapter) {
+                        "Pages 1–$totalPages"
+                    } else {
+                        "Part ${chapters.size + 1} (Pages $pageStart–$pageEnd)"
+                    }
+                    chapters.add(
+                        Chapter(
+                            index = chapters.size,
+                            title = label,
+                            paragraphs = paragraphs
+                        )
+                    )
+                }
+                pageStart = pageEnd + 1
+            }
+
+            if (chapters.isEmpty()) {
+                chapters.add(
+                    Chapter(
+                        index = 0,
+                        title = "Page 1",
+                        paragraphs = listOf(
+                            "No selectable text was found in this PDF. It may be a scanned image-only PDF."
+                        )
+                    )
+                )
+            }
+
+            return Book(
+                id = bookId,
+                title = metaTitle.ifBlank { fallbackTitle },
+                author = metaAuthor.ifBlank { "PDF Document" },
+                coverPath = coverPath,
+                chapters = chapters
+            )
+        }
+    }
+
+    private fun renderPdfCover(pdfFile: File, outFile: File): String? {
+        return runCatching {
+            ParcelFileDescriptor.open(pdfFile, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                PdfRenderer(pfd).use { renderer ->
+                    if (renderer.pageCount <= 0) return null
+                    renderer.openPage(0).use { page ->
+                        val targetWidth = 480
+                        val scale = targetWidth.toFloat() / page.width.coerceAtLeast(1)
+                        val targetHeight = (page.height * scale).toInt().coerceIn(240, 900)
+                        val bitmap = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
+                        val canvas = Canvas(bitmap)
+                        canvas.drawColor(Color.WHITE)
+                        page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        outFile.outputStream().use { out ->
+                            bitmap.compress(Bitmap.CompressFormat.JPEG, 85, out)
+                        }
+                        bitmap.recycle()
+                        outFile.absolutePath
+                    }
+                }
+            }
+        }.getOrNull()
+    }
+
+    private fun cleanPdfTextToParagraphs(raw: String): List<String> {
+        val normalized = raw
+            .replace("\r\n", "\n")
+            .replace("\r", "\n")
+            .replace("-\n", "") // Rejoin hyphenated line breaks common in PDFs
+
+        val blocks = normalized.split(Regex("\n\\s*\n+"))
+        val result = mutableListOf<String>()
+        for (block in blocks) {
+            val cleaned = block
+                .replace(Regex("\\s+"), " ")
+                .trim()
+            // Skip lone page numbers like "14" or "- 14 -"
+            if (cleaned.length < 3 || cleaned.matches(Regex("^[-–—\\s]*\\d+[-–—\\s]*$"))) continue
+            if (cleaned.length <= 520) {
+                result.add(cleaned)
+            } else {
+                result.addAll(splitLongParagraph(cleaned, 480))
+            }
+        }
+        return result
     }
 
     private fun resolveDisplayName(context: Context, uri: Uri): String {

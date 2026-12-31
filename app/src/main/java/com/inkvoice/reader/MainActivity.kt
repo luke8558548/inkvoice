@@ -76,6 +76,7 @@ class MainActivity : ComponentActivity() {
                                 docPicker.launch(
                                     arrayOf(
                                         "application/epub+zip",
+                                        "application/pdf",
                                         "text/plain",
                                         "application/octet-stream"
                                     )

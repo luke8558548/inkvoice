@@ -588,7 +588,7 @@ class InkVoiceViewModel(application: Application) : AndroidViewModel(application
                             val name = cursor.getString(1) ?: continue
                             val size = cursor.getLong(2)
                             val lower = name.lowercase()
-                            if (lower.endsWith(".epub") || lower.endsWith(".txt")) {
+                            if (lower.endsWith(".epub") || lower.endsWith(".pdf") || lower.endsWith(".txt")) {
                                 val docUri = android.provider.DocumentsContract.buildDocumentUriUsingTree(treeUri, childId)
                                 list.add(FolderBookItem(docUri.toString(), name, size))
                             }

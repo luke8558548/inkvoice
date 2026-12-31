@@ -267,7 +267,7 @@ private fun LinkedFolderTab(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "Pick your Downloads or Books folder once — any DRM-free .epub or .txt books you drop there will show up here ready to read & illustrate.",
+                    text = "Pick your Downloads or Books folder once — any DRM-free .epub, .pdf, or .txt books you drop there will show up here ready to read & illustrate.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -293,7 +293,7 @@ private fun LinkedFolderTab(
 
         if (state.settings.linkedFolderUri.isNotBlank() && state.linkedFolderBooks.isEmpty() && !state.isScanningFolder) {
             Text(
-                text = "No .epub or .txt files found in that folder yet. Save any DRM-free book there and tap refresh.",
+                text = "No .epub, .pdf, or .txt files found in that folder yet. Save any book there and tap refresh.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(vertical = 12.dp)
